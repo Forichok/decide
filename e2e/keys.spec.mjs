@@ -49,7 +49,7 @@ test("a scale answer counts as answered", async ({ page }) => {
   const id = await d.open(twoSingles());
   await openRound(page, d, id);
   await card(page, "three").scrollIntoViewIfNeeded();
-  await card(page, "three").locator(".opt, button, [role=radio]").first().click();
+  await card(page, "three").locator(".seg").first().click();
   await page.keyboard.press("k");
   await expect(page.locator('#bar .seg-dot[data-qid="three"]')).toHaveAttribute("data-state", "answered");
 });

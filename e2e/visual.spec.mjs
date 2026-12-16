@@ -45,6 +45,11 @@ async function open(page, input = spec) {
   return id;
 }
 
+const nextTask = page => page.getByRole("button", { name: "Next task", exact: true }).click();
+const previousTask = page => page.getByRole("button", { name: "Previous task", exact: true }).click();
+const verdict = page => page.getByRole("button", { name: "To the verdict", exact: true }).click();
+const resume = page => page.getByRole("button", { name: "Back to review" }).click();
+
 test("side by side shows both entire phone captures at the initial zoom", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.setContent("<main>Guest sign-in</main><footer style='position:fixed;bottom:0'>Enter</footer>");
@@ -80,6 +85,106 @@ test("side by side shows both entire phone captures at the initial zoom", async 
   expect(enlarged.width / fitted.width).toBeCloseTo(1.5, 2);
 });
 
+test("Fit keeps the whole phone screenshot in view when flipping, wiping or returning from zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 630 });
+  await page.setContent("<h1>Today</h1><footer style='position:fixed;bottom:0'>End of list</footer>");
+  await page.screenshot({ path: join(daemon.project, "today.png"), scale: "css" });
+  const input = structuredClone(spec);
+  const capture = input.tasks[0].evidence[0];
+  capture.viewport = "360 × 630";
+  capture.before = capture.after = { image: "today.png" };
+  await page.setViewportSize({ width: 1154, height: 926 });
+  await open(page, input);
+
+  const button = name => page.getByRole("button", { name, exact: true });
+  const zoom = page.getByRole("combobox", { name: "Zoom" });
+  const images = page.locator(".va-side:visible img");
+  async function checkFit(count) {
+    await expect(zoom).toHaveText("Fit");
+    await expect(images).toHaveCount(count);
+    for (const image of await images.all()) {
+      await image.evaluate(img => img.decode());
+      const size = await image.evaluate(img => {
+        const pane = img.closest(".va-scroll");
+        const box = img.getBoundingClientRect();
+        const marks = pane.querySelector(".va-marks-layer").getBoundingClientRect();
+        return {
+          width: box.width, height: box.height, limit: pane.clientHeight, available: pane.clientWidth,
+          clipped: pane.scrollHeight > pane.clientHeight + 1 || pane.scrollWidth > pane.clientWidth + 1,
+          aligned: ["left", "top", "right", "bottom"].every(k => Math.abs(marks[k] - box[k]) < 1),
+        };
+      });
+      expect(size.height).toBeLessThanOrEqual(size.limit + 1);
+      expect(size.width).toBeCloseTo(Math.min(size.limit * 360 / 630, size.available, 360), 0);
+      expect(size.height / size.width).toBeCloseTo(630 / 360, 2);
+      expect(size.clipped).toBe(false);
+      expect(size.aligned).toBe(true);
+    }
+  }
+  await checkFit(2);
+  await button("After").click();
+  await checkFit(1);
+  const corner = await images.first().boundingBox();
+  await page.mouse.click(corner.x + corner.width - 8, corner.y + corner.height - 7);
+  await page.getByRole("textbox", { name: "Remark" }).fill("Check the bottom corner.");
+  await button("Save remark").click();
+  await expect(page.getByText("Check the bottom corner.", { exact: true })).toBeVisible();
+  await checkFit(1);
+  await page.keyboard.press("b");
+  await checkFit(1);
+  await button("Wipe").click();
+  await checkFit(2);
+  const divider = page.getByRole("slider", { name: "Before and after divider" });
+  const shot = await images.first().boundingBox();
+  expect(Math.abs((await divider.boundingBox()).width - shot.width)).toBeLessThan(3);
+  await zoom.click();
+  await page.getByRole("option", { name: "200%", exact: true }).click();
+  expect((await images.first().boundingBox()).width / shot.width).toBeCloseTo(2, 2);
+  await images.first().evaluate(img => { img.closest(".va-scroll").scrollTop = 300; });
+  await zoom.click();
+  await page.getByRole("option", { name: "Fit", exact: true }).click();
+  await checkFit(2);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await checkFit(2);
+  await button("Before").click();
+  await checkFit(1);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await checkFit(1);
+  await button("Side by side").click();
+  await checkFit(2);
+});
+
+test("Wipe keeps the same width for the same page captured at different heights", async ({ page }) => {
+  const input = structuredClone(spec);
+  const capture = input.tasks[0].evidence[0];
+  capture.viewport = "360 × 630";
+  for (const [side, height] of [["before", 630], ["after", 840]]) {
+    await page.setViewportSize({ width: 360, height });
+    await page.setContent("<h1>Today</h1>");
+    await page.screenshot({ path: join(daemon.project, side + "-page.png"), scale: "css" });
+    capture[side] = { image: side + "-page.png" };
+  }
+  await page.setViewportSize({ width: 1154, height: 926 });
+  await open(page, input);
+  await page.getByRole("button", { name: "Wipe", exact: true }).click();
+  const images = page.locator(".va-compare.wipe img");
+  await expect(images).toHaveCount(2);
+  for (const image of await images.all()) await image.evaluate(img => img.decode());
+  const widths = () => images.evaluateAll(nodes => nodes.map(img => img.getBoundingClientRect().width));
+  const [before, after] = await widths();
+  expect(before).toBeCloseTo(after, 1);
+  await page.getByRole("combobox", { name: "Zoom" }).click();
+  await page.getByRole("option", { name: "200%", exact: true }).click();
+  for (const width of await widths()) expect(width).toBeCloseTo(after * 2, 1);
+
+  const panes = page.locator(".va-compare.wipe .va-scroll");
+  const bottom = await panes.last().evaluate(pane => pane.scrollHeight - pane.clientHeight);
+  const frame = await panes.last().boundingBox();
+  await page.mouse.move(frame.x + frame.width * .75, frame.y + frame.height * .75);
+  await page.mouse.wheel(0, bottom);
+  await expect.poll(() => panes.evaluateAll(nodes => nodes.map(pane => pane.scrollTop))).toEqual([bottom, bottom]);
+});
+
 test("decide on one task, pin a problem on the selected capture and submit the decisions", async ({ page }) => {
   const input = structuredClone(spec);
   const evidence = input.tasks[0].evidence;
@@ -98,16 +203,22 @@ test("decide on one task, pin a problem on the selected capture and submit the d
   await expect(card).toContainText("Keep keyboard focus on Save.");
   await card.getByRole("combobox", { name: "Capture" }).click();
   await page.getByRole("option", { name: /Alternate capture/ }).click();
-  await card.locator(".va-decisions").getByRole("button", { name: "Mark on the screenshot", exact: true }).click();
+  await card.locator(".va-controls").getByRole("button", { name: "Mark on the screenshot", exact: true }).click();
   const plane = card.locator(".va-evidence:visible [data-side=after] .va-plane");
   await plane.click({ position: { x: 50, y: 60 } });
-  await dialog.getByRole("textbox").fill("The button is clipped here.");
+  const remark = "The button is clipped here. https://example.test/" + "abcdefghijklmnopqrstuvwxyz".repeat(10);
+  await dialog.getByRole("textbox").fill(remark);
   await dialog.getByRole("button", { name: "Save remark" }).click();
+  await nextTask(page);
   const other = page.locator('[data-task="history"]');
   await other.getByRole("button", { name: "Reject", exact: true }).click();
   await expect(other.getByRole("button", { name: "Reject", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await verdict(page);
   await page.getByRole("button", { name: "Return for changes" }).click();
   await expect(page.locator(".va-result")).toContainText("Keep keyboard focus on Save.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".va-result")).toContainText(remark);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const { result } = await daemon.round(id);
   expect(result.taskDecisions.save).toEqual({ choice: "conditional", note: "Keep keyboard focus on Save." });
   expect(result.taskDecisions.history.choice).toBe("reject");
@@ -145,12 +256,14 @@ test("compare evidence, mark a region and a recording, and return the round", as
   const id = await open(page);
   await expect(page.getByRole("heading", { name: "Save email preferences" })).toBeVisible();
   await page.getByRole("combobox", { name: "Zoom", exact: true }).click();
-  await page.getByRole("option", { name: "200%", exact: true }).click();
+  // At 200% this image can fit the whole wipe pane when the round list is hidden.
+  await page.getByRole("option", { name: "300%", exact: true }).click();
   const viewport = page.locator('[data-side="after"] .va-scroll').first();
   const center = el => [(el.scrollLeft + el.clientWidth / 2) / el.scrollWidth, (el.scrollTop + el.clientHeight / 2) / el.scrollHeight];
   await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth * .24; el.scrollTop = el.scrollHeight * .17; });
   const focus = await viewport.evaluate(center);
   await page.getByRole("button", { name: "Wipe", exact: true }).click();
+  await expect.poll(() => viewport.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
   const wiped = await viewport.evaluate(center);
   expect(wiped[0]).toBeCloseTo(focus[0], 2);
   expect(wiped[1]).toBeCloseTo(focus[1], 2);
@@ -186,14 +299,17 @@ test("compare evidence, mark a region and a recording, and return the round", as
   await page.getByRole("button", { name: "Mark after frame" }).click();
   await page.getByRole("textbox", { name: "Remark" }).fill("Confirmation arrives here.");
   await page.getByRole("button", { name: "Save remark" }).click();
+  await page.getByText("Try it yourself", { exact: true }).click();
   const confirmation = page.getByRole("button", { name: "I checked this myself" }).first();
   await expect(confirmation.locator(".mark")).toBeVisible();
   await expect(confirmation).toHaveCSS("border-radius", "999px");
   await confirmation.click();
   await page.reload();
+  await page.getByText("Try it yourself", { exact: true }).click();
   await expect(page.getByRole("button", { name: "I checked this myself" }).first()).toHaveAttribute("aria-pressed", "true");
   await expect(confirmation).toHaveClass(/\bsel\b/);
   await expect(page.getByText("Move this button.", { exact: true })).toBeVisible();
+  await verdict(page);
   await page.getByRole("button", { name: "Return for changes" }).click();
   await expect(page.getByText("Returned for changes", { exact: true })).toBeVisible();
   await page.getByText("Revisit the evidence", { exact: true }).click();
@@ -232,28 +348,43 @@ test("a phone reopens original marks alongside the author's response, then gives
     await expect.poll(() => clip.evaluate(v => v.currentTime)).toBeCloseTo(.22, 2);
   }
   const accept = page.getByRole("button", { name: "Accept changes" });
+  await verdict(page);
   await expect(accept).toBeDisabled();
+  await resume(page);
+  await nextTask(page);
   await page.getByRole("combobox", { name: "Capture", exact: true }).click();
   await page.getByRole("option", { name: /Saved confirmation/ }).click();
   await expect(page.getByRole("heading", { name: "Saved confirmation", exact: true })).toBeVisible();
   const topEdges = await page.locator(".va-evidence:visible .va-side .va-scroll").evaluateAll(panes => panes.map(p => p.getBoundingClientRect().top));
   expect(Math.abs(topEdges[0] - topEdges[1])).toBeLessThan(1);
   await expect(page.getByRole("heading", { name: "Email settings", exact: true })).toHaveCount(0);
+  await previousTask(page);
   await rechecks.first().getByRole("button", { name: "Still open" }).click();
   await page.reload();
   await expect(page.locator(".va-recheck").first().getByRole("button", { name: "Still open" })).toHaveAttribute("aria-pressed", "true");
   for (const item of await page.locator(".va-recheck").all()) await item.getByRole("button", { name: "Fixed", exact: true }).click();
+  await verdict(page);
   await expect(accept).toBeDisabled();
+  await resume(page);
+  await nextTask(page);
+  await nextTask(page);
   await page.getByRole("button", { name: "Request a capture" }).click();
   await expect(page.getByRole("button", { name: "Capture requested" })).toBeDisabled();
+  await nextTask(page);
   const manual = page.locator('[data-task="persist"]');
   await expect(manual.getByRole("heading", { name: "Missing evidence" })).toHaveCount(0);
   await manual.getByRole("button", { name: "I checked this myself" }).click();
+  await previousTask(page);
   await page.locator('[data-task="history"]').getByRole("button", { name: "I checked this myself" }).click();
+  await verdict(page);
   await expect(accept).toBeEnabled();
+  await resume(page);
   await page.locator('[data-task="history"]').getByRole("button", { name: "I checked this myself" }).click();
+  await verdict(page);
   await expect(accept).toBeDisabled();
+  await resume(page);
   await page.getByRole("button", { name: "I accept this gap" }).click();
+  await verdict(page);
   await expect(accept).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await accept.click();
@@ -270,7 +401,9 @@ test("the bar and the list under the verdict name what is still undecided and le
   await open(page);
   const bar = page.locator(".va-bar");
   await expect(bar).toContainText("Tasks decided: 0 of 2");
-  await expect(bar).toContainText("Next: Save email preferences");
+  await bar.getByRole("button", { name: "All tasks" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Next: Save email preferences");
+  await page.keyboard.press("Escape");
   await expect(bar.getByRole("button", { name: "To the verdict", exact: true })).not.toHaveClass(/\bprimary\b/);
   // one line per task that holds the approval back, each a way to its card
   const left = page.locator(".va-outstanding li");
@@ -282,6 +415,7 @@ test("the bar and the list under the verdict name what is still undecided and le
   await expect(bar).toBeHidden(); // the verdict is on screen: the bar would only repeat it
   await left.getByRole("button").click();
   await expect(page.locator('[data-task="history"]')).toBeInViewport();
+  await previousTask(page);
   await page.locator('[data-task="save"]').getByRole("button", { name: "Accept", exact: true }).click();
   await expect(bar).toContainText("Tasks decided: 1 of 2");
 });
@@ -295,4 +429,168 @@ test("paired screenshots that do not fit side by side open as a wipe until the r
   await page.setViewportSize({ width: 390, height: 812 });
   await expect(page.getByRole("button", { name: "Side by side", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("one task at a time, keyboard decisions and manual checks stay independent", async ({ page }) => {
+  const id = await open(page);
+  await expect(page.locator(".va-task:visible")).toHaveCount(1);
+  await expect(page.locator(".va-decisions")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Side by side" })).toHaveAttribute("aria-pressed", "true");
+  for (const side of ["before", "after", "before"]) {
+    await page.keyboard.press("b");
+    await expect(page.locator(".va-side:visible")).toHaveCount(1);
+    await expect(page.locator(".va-side:visible")).toHaveAttribute("data-side", side);
+  }
+  await page.getByRole("button", { name: "Side by side" }).click();
+  await page.keyboard.press("1");
+  await expect(page.getByRole("button", { name: "Accept", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("heading", { name: "Open the history" })).toBeVisible();
+  await expect(page.locator(".va-task:visible")).toHaveCount(1);
+  await page.keyboard.press("1");
+  await expect(page.getByRole("button", { name: "Accept", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByRole("button", { name: "Accept changes" })).toBeDisabled();
+  await page.keyboard.type("1234");
+  await expect(page.locator("#va-note")).toHaveValue("1234");
+  await resume(page);
+  await page.keyboard.press("k");
+  await expect(page.getByRole("heading", { name: "Save email preferences" })).toBeVisible();
+  const { visual } = await daemon.round(id);
+  expect(visual.taskDecisions).toEqual({ save: { choice: "accept" }, history: { choice: "accept" } });
+  expect(visual.checks).toEqual({});
+  expect(visual.gaps).toEqual({});
+});
+
+test("mark the visible half of a wipe without shrinking it, then flip between full captures", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const id = await open(page);
+  const wipe = page.locator(".va-compare.wipe");
+  await expect(wipe).toBeVisible();
+  const width = (await wipe.boundingBox()).width;
+  await page.getByRole("button", { name: "Mark on the screenshot" }).click();
+  await expect(wipe).toBeVisible();
+  const before = wipe.locator("[data-side=before] img");
+  await before.evaluate(el => el.decode());
+  const box = await before.boundingBox();
+  expect(box.width).toBeGreaterThan(width * .95);
+  await page.mouse.click(box.x + box.width * .25, box.y + box.height * .25);
+  await page.getByRole("textbox", { name: "Remark" }).fill("This is the original.");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(wipe).toBeVisible();
+  const { visual } = await daemon.round(id);
+  expect(visual.marks).toHaveLength(1);
+  expect(visual.marks[0].side).toBe("before");
+  expect(visual.marks[0].x).toBeCloseTo(.25, 2);
+  expect(visual.marks[0].y).toBeCloseTo(.25, 2);
+  await page.keyboard.press("b");
+  await expect(page.locator("[data-side=after]")).toBeHidden();
+  await page.keyboard.press("b");
+  await expect(page.locator("[data-side=before]")).toBeHidden();
+  await expect(page.locator("[data-side=after]")).toBeVisible();
+});
+
+test("a visual condition draft reopens on the right task and cancel discards it", async ({ page }) => {
+  const id = await open(page);
+  await nextTask(page);
+  await page.locator(".va-bar:visible").getByRole("button", { name: "Later", exact: true }).click();
+  const field = page.locator("#va-condition");
+  await field.fill("When the archive returns");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Open the history" })).toBeVisible();
+  await expect(field).toHaveValue("When the archive returns", { timeout: 1300 });
+  expect((await daemon.round(id)).visual.taskDecisions?.history).toBeUndefined();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Open the history" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a reload restores the draft on its original capture and keeps the verdict note separate", async ({ page }) => {
+  const input = structuredClone(spec);
+  const evidence = input.tasks[0].evidence;
+  evidence.push({ ...evidence[0], id: "other", label: "Other view" });
+  const id = await open(page, input);
+  await verdict(page);
+  await page.locator("#va-note").fill("Overall note");
+  await resume(page);
+  await page.getByRole("combobox", { name: "Capture" }).click();
+  await page.getByRole("option", { name: /Other view/ }).click();
+  await page.getByRole("button", { name: "Mark on the screenshot" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Remark" }).fill("Check this label");
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Remark" })).toHaveValue("Check this label");
+  await expect(page.getByRole("combobox", { name: "Capture" })).toContainText("Other view");
+  expect((await daemon.round(id)).visual.marks).toHaveLength(0);
+  await page.getByRole("button", { name: "Save remark" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const { visual } = await daemon.round(id);
+  expect(visual.marks[0]).toMatchObject({ task: "save", evidence: "other", side: "after", text: "Check this label" });
+  expect(visual.marks[0].x).toBeCloseTo(.525, 2);
+  await nextTask(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Open the history" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await verdict(page);
+  await expect(page.locator("#va-note")).toHaveValue("Overall note");
+});
+
+// These two tests use page.route to hold a response. WebKit otherwise
+// allows the service worker to take the request before the test sees it.
+const delayedSaveTest = test.extend({ serviceWorkers: "block" });
+
+async function holdSave(page) {
+  let release, started;
+  const wait = new Promise(resolve => { release = resolve; });
+  const pending = new Promise(resolve => { started = resolve; });
+  await page.route("**/visual", async route => {
+    const response = await route.fetch();
+    started();
+    await wait;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  return { release, pending };
+}
+
+delayedSaveTest("a visual condition stays read-only while the save is pending", async ({ page }) => {
+  await open(page);
+  const { release, pending } = await holdSave(page);
+  await page.getByRole("button", { name: "Yes, but…", exact: true }).click();
+  const field = page.locator("#va-condition");
+  await field.fill("Beta");
+  await field.press("Control+Enter");
+  await pending;
+  try {
+    await expect(field).not.toBeEditable({ timeout: 1000 });
+    await expect(page.locator(".va-compose .primary")).toBeDisabled();
+  } finally { release(); }
+  await expect(field).toHaveCount(0);
+  await expect(page.locator(".va-task:visible")).toContainText("Beta");
+});
+
+delayedSaveTest("a late save of a pin cannot erase the next pin draft", async ({ page }) => {
+  const id = await open(page);
+  const { release, pending } = await holdSave(page);
+  const pin = async text => {
+    await page.getByRole("button", { name: "Mark on the screenshot" }).click();
+    await page.keyboard.press("Enter");
+    await page.locator("#va-remark").fill(text);
+  };
+  await pin("First pin");
+  await page.locator("#va-remark").press("Control+Enter");
+  await pending;
+  const response = page.waitForResponse(r => r.url().endsWith("/visual"));
+  try {
+    await page.keyboard.press("Escape");
+    await pin("Next pin");
+  } finally { release(); }
+  await response;
+  await expect(page.locator(".va-pin:visible").first()).toBeVisible();
+  const draft = await page.evaluate(id => sessionStorage.getItem("decide.visual.pin." + id), id);
+  expect(JSON.parse(draft)?.text).toBe("Next pin");
+  await page.reload();
+  await expect(page.locator("#va-remark")).toHaveValue("Next pin");
 });

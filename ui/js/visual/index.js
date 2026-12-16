@@ -1,4 +1,4 @@
-import { $, h, icon } from "../dom.js";
+import { $, h, icon, iconEl } from "../dom.js";
 import { shortcut, t } from "../i18n.js";
 import { eyebrow, roundTabs } from "../header.js";
 import { getRound, holdReload, onEvent, sendMessage, submitRound, visualAction } from "../net.js";
@@ -31,28 +31,20 @@ function anchorFrame(source, mark, title) {
   return h("figure.va-recheck-frame", {}, h("figcaption", {}, title,
     timed && h("small", {}, seconds(mark.time))), h("div.va-plane", {}, frame, !timed && mark?.x != null && marker(mark, "•")));
 }
-function taskEvidence(task, range, save) {
-  const views = task.evidence.map(e => evidenceViewer(task, e, range, save));
-  let selected = 0;
-  const mark = save && h("button.chip", { type: "button", onclick: () => views[selected].markImage() },
-    h("span", { html: icon("pointer") }), word("markProblem"));
-  function showMarkAction() {
-    const pair = task.evidence[selected];
-    if (mark) mark.hidden = !pair?.before?.image && !pair?.after?.image;
-  }
-  showMarkAction();
+function taskEvidence(task, range, save, remember, initial) {
+  const views = task.evidence.map(e => evidenceViewer(task, e, range, save, remember));
+  let selected = Math.max(0, task.evidence.findIndex(e => e.id === initial));
   const picker = views.length > 1 && visualChoice(word("capture"), task.evidence.map((e, i) =>
     [String(i), captureLabel(e)]), value => {
       views[selected].stop();
       views[selected].el.hidden = true;
       selected = Number(value);
       views[selected].el.hidden = false;
-      showMarkAction();
-    }, "va-picker");
-  views.forEach((view, i) => { view.el.hidden = i !== 0; });
+    }, "va-picker", String(selected));
+  views.forEach((view, i) => { view.el.hidden = i !== selected; });
   return {
-    el: [picker, views.map(view => view.el)],
-    mark,
+    el: views.length ? h("div.va-gallery", {}, picker, views.map(view => view.el)) : null,
+    current: () => views[selected],
     setMarks(marks) { for (const view of views) view.setMarks(marks); },
     stop() { for (const view of views) view.stop(); }
   };
@@ -80,6 +72,20 @@ export function mountVisual(round, env) {
   let state = round.visual, seq = round.seq || 0, active = true, sending = false;
   const renderers = [], viewers = [], pending = new Set();
   const error = h("p.va-error", { role: "alert" });
+  const draftKey = "decide.visual.pin." + round.id;
+  const placeKey = "decide.visual.place." + round.id;
+  let draft;
+  try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
+  // A slow save can complete after the reader starts a second remark.
+  let draftOwner;
+  function remember(value, owner) {
+    if (!active || (!value && owner !== draftOwner)) return;
+    draftOwner = value ? owner : null;
+    try {
+      if (value) sessionStorage.setItem(draftKey, JSON.stringify(value));
+      else sessionStorage.removeItem(draftKey);
+    } catch {}
+  }
   function setVisual(next, n) {
     if (!active || !next || (n != null && n < seq)) return;
     state = next; if (n != null) seq = n;
@@ -124,10 +130,10 @@ export function mountVisual(round, env) {
     }
     return request;
   }
-  function taskDecisions(task, mark) {
+  function taskDecisions(task) {
     const controls = new Map();
     const condition = h("p.quick-state", { hidden: true });
-    const row = h("div.opts.confirm.va-task-actions.va-decisions", { role: "group", "aria-label": task.title });
+    const row = h("div.va-decisions", { role: "group", "aria-label": task.title });
     const current = () => state.taskDecisions?.[task.id];
     async function record(value, note) {
       for (const b of controls.values()) b.disabled = true;
@@ -139,30 +145,45 @@ export function mountVisual(round, env) {
       if (choice === "accept" || choice === "reject") return record(same ? null : choice);
       const prompt = t(choice === "conditional" ? "quick.yesHint" : "quick.laterHint");
       const field = h("textarea.note", { rows: 3, maxlength: 4000, id: "va-condition", "data-autofocus": true });
-      field.value = same ? current().note : "";
+      const owner = {};
+      const original = same ? current().note : "";
+      field.value = draft?.task === task.id && draft.choice === choice ? draft.text : original;
       const submit = h("button.btn.primary", { type: "submit" }, t("quick.save"));
       const sync = () => { submit.disabled = !field.value.trim(); };
-      field.oninput = sync;
+      field.oninput = () => {
+        sync();
+        remember(field.value !== original ? { task: task.id, choice, text: field.value } : null, owner);
+      };
+      field.onkeydown = e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing) {
+          e.preventDefault(); e.stopPropagation(); submit.click();
+        }
+      };
       sync();
       const clear = same && h("button.chip", { type: "button", onclick: () => commit(null) }, t("quick.undo"));
       const form = h("form.va-compose", { onsubmit: e => { e.preventDefault(); if (!submit.disabled) commit(choice); } },
         h("h2.modal-title", {}, t(decisionLabels[choice])), h("label.va-label", { for: "va-condition" }, prompt), field,
         h("div.modal-actions", {}, clear, button("cancel", () => close()), submit));
-      const close = openModal(form);
+      if (field.value !== original) field.oninput();
+      const close = openModal(form, { onClose() { if (!field.readOnly) remember(null, owner); } });
       async function commit(value) {
-        submit.disabled = true;
+        if (field.readOnly) return;
+        field.readOnly = submit.disabled = true;
         if (clear) clear.disabled = true;
-        if (await record(value, field.value.trim())) { if (form.isConnected) close(); }
-        else { sync(); if (clear) clear.disabled = false; }
+        if (await record(value, field.value.trim())) {
+          remember(null, owner);
+          if (form.isConnected) close();
+        }
+        else { field.readOnly = false; sync(); if (clear) clear.disabled = false; }
       }
     }
     for (const [choice, key] of Object.entries(decisionLabels)) {
-      const b = h("button.opt", { type: "button", onclick: () => choose(choice) },
-        h("span.mark", { html: icon("dot") }), h("span.opt-label", {}, t(key)));
+      const keycap = String(controls.size + 1);
+      const b = h("button.btn", { type: "button", onclick: () => choose(choice), "aria-keyshortcuts": keycap, dataset: { choice } },
+        h("kbd", { "aria-hidden": "true" }, keycap), t(key));
       controls.set(choice, b);
       row.append(b);
     }
-    if (mark) row.append(mark);
     renderers.push(s => {
       const decision = s.taskDecisions?.[task.id];
       for (const [choice, b] of controls) {
@@ -173,26 +194,28 @@ export function mountVisual(round, env) {
       condition.textContent = decision?.note || "";
       condition.hidden = !condition.textContent;
     });
-    return [row, condition];
+    return { row, condition };
   }
-  function taskCard(task) {
+  function taskCard(task, index) {
     const url = sceneLink(task.scene);
-    const summary = (key, value) => h("div", {}, h("dt", {}, word(key)), h("dd", {}, value));
-    const gallery = taskEvidence(task, spec.range, save);
-    viewers.push(gallery);
-    renderers.push(s => gallery.setMarks(s.marks));
-    return h("article.va-task", { dataset: { task: task.id } }, h("div.va-task-title", {},
-      h("h2", {}, task.title)),
-      h("dl.va-changes", {}, summary("before", task.beforeText), summary("after", task.afterText)),
+    const gallery = viewers[index] = taskEvidence(task, spec.range, save, remember, draft?.task === task.id ? draft.evidence : null);
+    const { row, condition } = taskDecisions(task);
+    const steps = h("details.va-try", { open: task.manualOnly || hasGap(task) }, h("summary", {}, word("try")),
+      h("ol", {}, task.steps.map(step => h("li", {}, step))),
+      h("p", {}, h("b", {}, word("expected") + " · "), task.expected),
+      h("div.opts.confirm.va-task-actions", {}, url ? h("a.chip", { href: url, target: "_blank", rel: "noopener noreferrer" }, word("openScene")) :
+        !task.evidence.length && h("span.va-meta", {}, word("sceneAbsent")), toggle(task, "check", "checked")));
+    renderers.push(s => {
+      gallery.setMarks(s.marks);
+      steps.classList.toggle("checked", !!s.checks[task.id]);
+    });
+    return h("article.va-task", { dataset: { task: task.id } }, h("h2", { tabindex: "-1" }, task.title),
+      h("details.va-change", { open: !task.evidence.length },
+        h("summary", {}, task.afterText, iconEl("chevron")), h("p", {}, h("b", {}, word("before") + " · "), task.beforeText)),
       gallery.el,
       hasGap(task) && h("aside.va-gap", {}, h("h3", {}, word("gap")), h("p", {}, task.gap || word("noCapture")),
         h("div.opts.confirm.va-task-actions", {}, requestCapture(task), toggle(task, "gap", "acceptGap"))),
-      h("section.va-try", {}, h("h3", {}, word("try")), h("ol", {}, task.steps.map(step => h("li", {}, step))),
-        h("p", {}, h("b", {}, word("expected") + " · "), task.expected),
-        taskDecisions(task, gallery.mark),
-        // No scene to open is worth a line only where there is nothing else to look at.
-        h("div.opts.confirm.va-task-actions", {}, url ? h("a.chip", { href: url, target: "_blank", rel: "noopener noreferrer" }, word("openScene")) :
-          !task.evidence.length && h("span.va-meta", {}, word("sceneAbsent")), toggle(task, "check", "checked"))));
+      steps, condition, row);
   }
   const note = h("textarea.note", { rows: 2, maxlength: 4000, id: "va-note" });
   const storageKey = "decide.visual.note." + round.id;
@@ -204,7 +227,7 @@ export function mountVisual(round, env) {
     try {
       await Promise.all([...pending]);
       const result = await submitRound(round.id, { verdict, ...(note.value.trim() && { note: note.value.trim() }) });
-      try { sessionStorage.removeItem(storageKey); } catch {}
+      try { for (const key of [storageKey, draftKey, placeKey]) sessionStorage.removeItem(key); } catch {}
       if (active) env.finished(round.id, result.result);
     } catch (err) { if (active) error.textContent = err.message; }
     finally { sending = false; if (active) setVisual(state, seq); }
@@ -213,17 +236,76 @@ export function mountVisual(round, env) {
   const back = button("return", () => submit("return"));
   // What stands between the reader and an approval, by name: each line leads to its task.
   const outstanding = h("ul.va-outstanding");
-  const progress = h("b");
-  const pills = h("div.cr-pills", { "aria-hidden": "true" });
-  const blocked = h("span.cr-stats");
-  const toVerdict = h("button.btn", { type: "button", onclick: () => finish() }, word("toVerdict"));
-  const bar = h("div.cr-bar.va-bar.glass", { role: "region", "aria-label": word("verdict") }, h("div.state", {}, pills, progress, blocked), h("div.acts", {}, toVerdict));
-  const goTask = task => {
-    const card = cards[spec.tasks.indexOf(task)];
-    card.setAttribute("tabindex", "-1");
-    card.scrollIntoView({ block: "start" });
-    card.focus({ preventScroll: true });
-  };
+  const rechecks = spec.replies?.length || spec.previousNote ? h("section.va-replies", {}, h("h2", { tabindex: "-1" }, word("recheck")),
+    spec.previousNote && h("p", {}, h("b", {}, word("previousNote") + " · "), spec.previousNote),
+    (spec.replies || []).map(r => recheck(r, spec.tasks, save, renderers))) : null;
+  const first = rechecks ? -1 : 0;
+  let index = first;
+  const end = spec.tasks.length;
+  const cards = [];
+  const count = h("span");
+  const progress = h("span.va-progress");
+  const issues = h("span.va-issues", {}, iconEl("alert"));
+  const prev = h("button.icon-btn", { type: "button", "aria-label": word("prev"), title: word("prev") + " (K)", onclick: () => step(-1) }, iconEl("left"));
+  const next = h("button.icon-btn", { type: "button", "aria-label": word("next"), title: word("next") + " (J)", onclick: () => step(1) }, iconEl("right"));
+  const picker = h("button.btn.ghost.va-index", { type: "button", onclick: overview, "aria-label": word("taskList") }, count, iconEl("chevron"));
+  const toVerdict = button("toVerdict", () => finish());
+  toVerdict.prepend(issues);
+  const bar = h("div.va-bar.glass", { role: "region", "aria-label": word("verdict") },
+    h("div.va-nav", {}, prev, picker, next), progress, toVerdict);
+  const goTask = task => show(spec.tasks.indexOf(task));
+  function step(delta) {
+    if (!verdict.hidden || document.body.classList.contains("rail-open")) return;
+    if (index + delta === end) finish();
+    else if (index + delta >= first) show(index + delta);
+  }
+  function show(i, focus = true) {
+    viewers[index]?.stop();
+    for (const clip of rechecks?.querySelectorAll("video") || []) clip.pause();
+    const previous = cards[index] || rechecks;
+    if (previous) {
+      const row = bar.querySelector(".va-decisions");
+      if (row) previous.append(row);
+      previous.hidden = true;
+    }
+    index = i;
+    try { sessionStorage.setItem(placeKey, String(index)); } catch {}
+    const card = i < 0 ? rechecks : (cards[i] ??= taskCard(spec.tasks[i], i));
+    if (!card.isConnected) $("#main").insertBefore(card, verdict);
+    card.hidden = bar.hidden = false;
+    verdict.hidden = true;
+    prev.disabled = i === first;
+    next.disabled = i === end - 1;
+    count.textContent = i < 0 ? word("recheck") : (i + 1) + " / " + end;
+    const row = card.querySelector(".va-decisions");
+    if (row) bar.insertBefore(row, progress);
+    card.append(bar);
+    setVisual(state, seq);
+    if (focus) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      card.querySelector("h2").focus({ preventScroll: true });
+    }
+  }
+  function overview() {
+    const jump = i => { close(); show(i); };
+    const entry = (i, title, status) => h("button.va-entry", { type: "button", "aria-current": i === index ? "step" : null, onclick: () => jump(i) },
+      h("b", {}, i < 0 ? iconEl("history") : String(i + 1)), h("span", {}, title), h("small", {}, status));
+    const remaining = spec.tasks.findIndex(task => !state.taskDecisions?.[task.id]);
+    const close = openModal(h("div", {}, h("h2.modal-title", {}, word("taskList")),
+      h("p.va-meta", {}, progress.textContent),
+      remaining >= 0 && h("button.link-btn.va-resume", { type: "button", onclick: () => jump(remaining) }, t("va.nextTask", spec.tasks[remaining].title)),
+      rechecks && entry(-1, word("recheck"), t("va.barRecheck", (spec.replies || []).filter(r => state.resolutions[r.ref] !== "fixed").length)),
+      spec.tasks.map((task, i) => {
+        const d = state.taskDecisions?.[task.id];
+        const pins = state.marks.filter(m => m.task === task.id).length;
+        const status = [d ? t(decisionLabels[d.choice]) : word("waiting"),
+          pins && word("markCount") + " · " + pins,
+          state.checks[task.id] ? word("manual") : task.manualOnly ? word("try") :
+            hasGap(task) && word(state.gaps[task.id] ? "acceptGap" : "gap")].filter(Boolean).join(" · ");
+        return entry(i, task.title, status);
+      }),
+      h("div.modal-actions", {}, button("cancel", () => close()))));
+  }
   renderers.push(s => {
     const gap = spec.tasks.filter(task => hasGap(task) && !s.gaps[task.id] && !s.checks[task.id]);
     const manual = spec.tasks.filter(task => task.manualOnly && !s.checks[task.id]);
@@ -231,62 +313,107 @@ export function mountVisual(round, env) {
     const rejected = spec.tasks.filter(task => ["reject", "later"].includes(s.taskDecisions?.[task.id]?.choice));
     const line = (key, tasks) => tasks.map(task => h("li", {}, h("button.link-btn", { type: "button", onclick: () => goTask(task) }, `«${task.title}»`), " ", word(key)));
     outstanding.replaceChildren(...line("needsGap", gap), ...line("needsManual", manual),
-      ...(open.length ? [h("li", {}, h("button.link-btn", { type: "button", onclick: () => document.querySelector(".va-replies")?.scrollIntoView({ block: "start" }) }, word("recheck")), word("needsRecheck").startsWith(":") ? "" : " ", word("needsRecheck"))] : []),
+      ...(open.length ? [h("li", {}, h("button.link-btn", { type: "button", onclick: () => show(-1) }, word("recheck")), word("needsRecheck").startsWith(":") ? "" : " ", word("needsRecheck"))] : []),
       ...line("pendingDecisions", rejected));
     outstanding.hidden = !outstanding.childElementCount;
     approve.disabled = Boolean(sending || gap.length || manual.length || open.length || rejected.length);
     back.disabled = sending;
     const decided = spec.tasks.filter(task => s.taskDecisions?.[task.id]);
-    pills.replaceChildren(...spec.tasks.map(task => h(`i${s.taskDecisions?.[task.id] ? ".done" : ""}`)));
-    progress.textContent = t("va.decided", decided.length, spec.tasks.length);
-    const stat = (level, text, onclick) => h(`button.cr-stat.${level}`, { type: "button", onclick }, text);
-    const next = spec.tasks.find(task => !s.taskDecisions?.[task.id]);
-    blocked.replaceChildren(...[
-      next && stat("low", t("va.nextTask", next.title), () => goTask(next)),
-      gap.length > 0 && stat("warn", t("va.barGap", gap.length), () => goTask(gap[0])),
-      manual.length > 0 && stat("warn", t("va.barManual", manual.length), () => goTask(manual[0])),
-      open.length > 0 && stat("warn", t("va.barRecheck", open.length), () => document.querySelector(".va-replies")?.scrollIntoView({ block: "start" })),
-      rejected.length > 0 && stat("danger", t("va.barRejected", rejected.length), () => goTask(rejected[0])),
-    ].filter(Boolean));
-    toVerdict.classList.toggle("primary", decided.length === spec.tasks.length);
+    progress.textContent = t("va.decided", decided.length, end);
+    picker.title = progress.textContent;
+    issues.hidden = !outstanding.childElementCount;
+    issues.title = [gap.length && t("va.barGap", gap.length), manual.length && t("va.barManual", manual.length),
+      open.length && t("va.barRecheck", open.length), rejected.length && t("va.barRejected", rejected.length)].filter(Boolean).join(" · ");
+    toVerdict.classList.toggle("primary", decided.length === end);
   });
-  const verdict = h("section.va-verdict", {}, h("h2", {}, word("verdict")), h("label.va-label", { for: "va-note" }, word("note")), note, outstanding, error, h("div.va-buttons", {}, approve, back));
+  const recap = h("div.va-recap");
+  const verdict = h("section.va-verdict", { hidden: true },
+    h("button.link-btn", { type: "button", onclick: () => show(index) }, iconEl("left"), word("back")),
+    h("h2", {}, word("verdict")), recap, outstanding, h("label.va-label", { for: "va-note" }, word("note")), note, error, h("div.va-buttons", {}, approve, back));
+  renderers.push(s => {
+    recap.replaceChildren(...spec.tasks.map(task => {
+      const decision = s.taskDecisions?.[task.id];
+      const marks = s.marks.filter(m => m.task === task.id);
+      return h("button.va-entry", { type: "button", onclick: () => goTask(task) },
+        h("span", {}, task.title), h("small", {}, decision ? t(decisionLabels[decision.choice]) : word("waiting")),
+        decision?.note && h("span.va-meta", {}, decision.note), marks.map(m => h("span.va-meta", {}, m.label + " · " + word(m.side) + " · " + m.text)));
+    }));
+  });
   function finish() {
-    verdict.scrollIntoView({ block: "center" });
+    viewers[index]?.stop();
+    for (const clip of rechecks?.querySelectorAll("video") || []) clip.pause();
+    (cards[index] || rechecks).hidden = bar.hidden = true;
+    verdict.hidden = false;
     note.focus({ preventScroll: true });
+    note.scrollIntoView({ block: "center", behavior: "instant" });
   }
-  // The bar is the way to the verdict: with the verdict itself on screen it steps aside.
-  const seen = "IntersectionObserver" in window ? new IntersectionObserver(([entry]) => { bar.hidden = entry.isIntersecting; }, { threshold: 0.35 }) : null;
-  seen?.observe(verdict);
   const range = spec.range;
   const rev = (ref, sha) => h("span", {}, ref && !/^[0-9a-f]{40,64}$/i.test(ref) ? ref + " " : "", h("code", { title: sha }, sha.slice(0, 8)));
   function help() {
     const close = openModal(h("div.help", {}, h("h2.modal-title", {}, t("keys.title")), h("dl.keys", {},
+      ...[["← → / K J", "moveKeys"], ["1–4", "decideKeys"], ["B", "switchKeys"], ["M", "markKeys"]].map(([key, text]) =>
+        [h("dt", {}, h("kbd", {}, key)), h("dd", {}, word(text))]),
       h("dt", {}, h("kbd", {}, "Tab")), h("dd", {}, word("controlKeys")),
       h("dt", {}, h("kbd", {}, "← ↑ ↓ →")), h("dd", {}, word("arrowKeys")),
       h("dt", {}, h("kbd", {}, shortcut("⌘↵"))), h("dd", {}, word("jumpVerdict"))),
       h("div.modal-actions", {}, h("button.btn.primary", { type: "button", onclick: () => close() }, t("keys.ok")))));
   }
   const title = h("header.top.va-head", {}, eyebrow({ ...env, help }), roundTabs(env),
-    h("p.va-kicker", {}, word("title")), h("h1", {}, spec.title),
-    h("div.va-revisions", {}, rev(range.baseRef, range.base), h("span", {}, "→"), rev(range.headRef, range.head)),
-    h("ul.va-summary", {}, spec.summary.map(line => h("li", {}, line))));
-  const cards = spec.tasks.map(taskCard);
+    h("details.va-brief", {}, h("summary", {}, h("h1", {}, spec.title), iconEl("chevron")),
+      h("div.va-revisions", {}, word("title"), rev(range.baseRef, range.base), h("span", {}, "→"), rev(range.headRef, range.head)),
+      h("ul.va-summary", {}, spec.summary.map(line => h("li", {}, line)))));
   document.body.classList.add("visual-mode");
   hideBar();
   $(".skip-link").textContent = word("jump");
   $("#toc").replaceChildren();
-  $("#main").replaceChildren(title, ...(spec.replies?.length || spec.previousNote ? [h("section.va-replies", {}, h("h2", {}, word("recheck")),
-    spec.previousNote && h("p", {}, h("b", {}, word("previousNote") + " · "), spec.previousNote),
-    (spec.replies || []).map(r => recheck(r, spec.tasks, save, renderers)))] : []), ...cards, verdict, bar);
+  $("#main").replaceChildren(title, verdict);
   document.title = spec.title + " — decide";
-  setVisual(state, seq);
+  let start = first;
+  try {
+    const saved = Number(sessionStorage.getItem(placeKey) ?? first);
+    if (Number.isInteger(saved) && saved >= first && saved < end) start = saved;
+  } catch {}
+  const editing = ["conditional", "later"].includes(draft?.choice) && typeof draft.text === "string";
+  const restore = spec.tasks.findIndex(task => task.id === draft?.task && (editing || task.evidence.some(e => e.id === draft.evidence)));
+  show(restore >= 0 ? restore : start, false);
+  if (restore >= 0 && editing) {
+    // A save can reach the server just as the browser leaves the previous page.
+    const saved = state.taskDecisions?.[draft.task];
+    if (saved?.choice === draft.choice && saved.note === draft.text.trim()) remember(null, undefined);
+    else bar.querySelector(`[data-choice="${draft.choice}"]`)?.click();
+  } else if (restore >= 0) viewers[restore].current()?.restore(draft);
+  draft = null;
+  function keydown(e) {
+    if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || modalOpen() || !verdict.hidden ||
+      e.target.closest("input, textarea, select, [contenteditable], [role=combobox], video")) return;
+    const view = viewers[index]?.current();
+    if (document.body.classList.contains("rail-open")) return;
+    if (e.key === "Escape") view?.cancelMark();
+    if (e.target.closest(".va-plane.drawing")) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      step(e.key === "ArrowRight" ? 1 : -1);
+    }
+    if (e.code === "KeyM") view?.markImage();
+    if (e.code === "KeyB") view?.swap();
+    if (/^[1-4]$/.test(e.key)) bar.querySelectorAll(".va-decisions button")[Number(e.key) - 1]?.click();
+  }
+  document.addEventListener("keydown", keydown);
   const refresh = async () => { try { const fresh = await getRound(round.id); setVisual(fresh.visual, fresh.seq); } catch {} };
   const off = onEvent("reconnect", refresh);
-  holdReload("view", () => pending.size > 0 || sending || Boolean(document.querySelector(".va-compose textarea")?.value));
-  return { id: round.id, mode: "visual", spec, setVisual, help, setDialog() {},
+  holdReload("view", () => pending.size > 0 || sending || note.value.trim() || Boolean(document.querySelector(".va-compose textarea")?.value));
+  return { id: round.id, mode: "visual", spec, setVisual, help, step, setDialog() {},
     finish() { if (!modalOpen()) finish(); },
-    stop() { $(".skip-link").textContent = t("a11y.skip"); active = false; off(); seen?.disconnect(); holdReload("view", () => false); for (const v of viewers) v.stop(); document.body.classList.remove("visual-mode"); } };
+    stop() {
+      $(".skip-link").textContent = t("a11y.skip");
+      active = false;
+      off();
+      document.removeEventListener("keydown", keydown);
+      holdReload("view", () => false);
+      for (const v of viewers) v?.stop();
+      document.body.classList.remove("visual-mode");
+    }
+  };
 }
 
 // Delivery updates repaint Done. Retain the open capture and playhead for this settled round.

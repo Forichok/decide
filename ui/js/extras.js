@@ -5,6 +5,8 @@ import { h, icon, $ } from "./dom.js";
 import { t } from "./i18n.js";
 import { autosize } from "./inputs.js";
 
+const noteKey = a => a.flag === "none" ? "noteBeforeNone" : "note";
+
 export function renderExtras(q, ctx) {
   const a = ctx.answers[q.id];
   const other = q.allowOther
@@ -27,7 +29,7 @@ export function renderExtras(q, ctx) {
         }),
       )
     : null;
-  const note = h("div.note-wrap", { hidden: true }, noteArea(q.note || t("note.placeholder"), a.note, ctx, (v) => ctx.set(q.id, { note: v }, { quiet: true }), (file) => ctx.attach(q.id, file)));
+  const note = h("div.note-wrap", { hidden: true }, noteArea(q.note || t("note.placeholder"), a[noteKey(a)], ctx, (v) => ctx.set(q.id, { [noteKey(ctx.answers[q.id])]: v }, { quiet: true }), (file) => ctx.attach(q.id, file)));
   const files = h("div.files", { hidden: true });
   return h("div.extras", {}, other, note, files);
 }
@@ -58,9 +60,16 @@ export function syncExtras(card, q, ctx) {
   if (other) {
     other.hidden = !(a.other || ctx.ui.other.has(q.id));
     other.classList.toggle("sel", !!a.other.trim());
+    const field = $("input", other);
+    if (field !== document.activeElement && field.value !== a.other) field.value = a.other;
   }
   const note = $(".note-wrap", card);
-  if (note) note.hidden = !(q.noteOpen || a.note || ctx.ui.note.has(q.id) || a.attachments.length);
+  if (note) {
+    const text = a[noteKey(a)] || "";
+    note.hidden = !(q.noteOpen || text || ctx.ui.note.has(q.id) || a.attachments.length);
+    const field = $("textarea", note);
+    if (field !== document.activeElement && field.value !== text) field.value = text;
+  }
   const files = $(".files", card);
   if (files) paintFiles(files, a.attachments, ctx.files, (p) => ctx.removeFile(q.id, p));
 }

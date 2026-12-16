@@ -61,12 +61,13 @@ export function confirmFinish(s) {
   if (s.finishing) return;
   const a = s.answers();
   const n = s.deck.cards.filter((c) => a[c.id]).length;
+  const left = s.queue().filter((c) => c.id !== s.editing?.id || s.isRecheck(c.id)).length;
   const close = openModal(
     h(
       "div.sw-finish",
       {},
       h("h2.modal-title", {}, t("sw.finishTitle")),
-      h("p", {}, t("sw.finishSub", n, s.queue().length)),
+      h("p", {}, t("sw.finishSub", n, left)),
       noteBox(s),
       h(
         "div.modal-actions",

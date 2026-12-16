@@ -24,10 +24,8 @@ const words = () => ({
 });
 
 function summaryCard(spec, result, env = {}) {
-  if (result?.mode === "swipe" && result.brief?.length) {
-    return h("section.sum", {}, h("h3.sum-h", {}, t("sum.brief")), h("ul.done-brief", {}, result.brief.map((b) => h(`li.sw-item.k-${b.kind}`, {}, b.text))));
-  }
   if (!result || result.cancelled || result.dismissed) return null;
+  if (result.mode === "swipe") return swipeSummary(spec, result);
   if (result.mode === "visual") return visualSummary(result, spec, env.stay);
   if (result.mode === "review") return reviewCard(result, env);
   const s = spec ? summarize(spec, result, words()) : { rows: [], comment: result.comment || "", leftOut: [], commentFiles: [] };
@@ -55,6 +53,30 @@ function summaryCard(spec, result, env = {}) {
     s.leftOut.length > 0 && h("div.sum-comment", {}, h("div.sum-label", {}, t("sum.leftOut", s.leftOut.length)), h("p", {}, s.leftOut.join("; "))),
     raw,
   );
+}
+
+function swipeSummary(spec, result) {
+  const cards = new Map((spec?.cards || []).map((card) => [card.id, card]));
+  const rows = Object.entries(result.answers || {}).map(([id, answer]) => {
+    const card = cards.get(id);
+    return h("li.sum-row", {},
+      h("div.sum-q", { html: mdInline(card?.title || id) }),
+      h("div.sum-a", {}, answer.side === "skip" ? t("sum.skip") : answer.label,
+        card?.recommended === answer.side && h("span.sum-rec", {}, t("sum.recommended"))),
+    );
+  });
+  return [
+    h("section.sum", {},
+      h("h3.sum-h", {}, t("sum.title")),
+      rows.length ? h("ol.sum-list", {}, rows) : h("p.sum-empty", {}, t("sum.empty")),
+      result.note && h("div.sum-comment", {}, h("div.sum-label", {}, t("sum.comment")), h("p", {}, result.note)),
+      result.digest && h("details.sum-raw", {}, h("summary", {}, t("sum.raw")), h("pre.done-digest", {}, result.digest)),
+    ),
+    result.brief?.length > 0 && h("section.sum", {},
+      h("h3.sum-h", {}, t("sum.brief")),
+      h("ul.done-brief", {}, result.brief.map((b) => h(`li.sw-item.k-${b.kind}`, {}, b.text))),
+    ),
+  ];
 }
 
 // A code review's result: the verdict, how much was read, and every comment where it was left.

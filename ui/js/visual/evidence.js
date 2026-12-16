@@ -1,4 +1,4 @@
-import { h } from "../dom.js";
+import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { openModal } from "../overlays.js";
 import { visualChoice } from "./choice.js";
@@ -49,25 +49,41 @@ function spot(asset, anchor) {
   return frame;
 }
 
-function compose(anchor, task, evidence, save, finished) {
+function compose(anchor, task, evidence, save, finished, remember, initial) {
+  const owner = Symbol();
   const note = h("textarea.note", { rows: 3, maxlength: 4000, id: "va-remark", "data-autofocus": true });
   const submit = action("saveMark", async () => {
     if (!note.value.trim() || submit.disabled) return;
     submit.disabled = true;
-    if (await save({ op: "mark", task: task.id, evidence: evidence.id, ...anchor, text: note.value.trim() })) close();
-    else submit.disabled = false;
+    note.readOnly = true;
+    if (await save({ ...anchor, op: "mark", task: task.id, evidence: evidence.id, text: note.value.trim() })) {
+      remember(null, owner);
+      if (note.isConnected) close();
+    } else submit.disabled = note.readOnly = false;
   });
   submit.classList.add("primary");
-  submit.disabled = true;
-  note.oninput = () => { submit.disabled = !note.value.trim(); };
+  note.value = initial || "";
+  submit.disabled = !note.value.trim();
+  note.oninput = () => {
+    submit.disabled = !note.value.trim();
+    remember(note.value ? { task: task.id, evidence: evidence.id, anchor, text: note.value } : null, owner);
+  };
+  if (initial) note.oninput();
+  note.onkeydown = e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing) {
+      e.preventDefault(); e.stopPropagation(); submit.click();
+    }
+  };
   const close = openModal(h("div.va-compose", {}, h("h2.modal-title", {}, word(anchor.time != null ? "remarkFrame" : "remarkShot")),
     h("p.va-meta", {}, [evidence.label, word(anchor.side), anchor.time != null ? seconds(anchor.time) : null].filter(Boolean).join(" · ")),
     spot(evidence[anchor.side], anchor),
     h("label.va-label", { for: "va-remark" }, word("remark")),
-    note, h("div.modal-actions", {}, action("cancel", () => close()), submit)), { onClose: finished });
+    note, h("div.modal-actions", {}, action("cancel", () => close()), submit)), {
+    onClose() { if (!note.readOnly) remember(null, owner); finished(); }
+  });
 }
 
-export function evidenceViewer(task, evidence, range, save) {
+export function evidenceViewer(task, evidence, range, save, remember) {
   const figures = {}, panes = {}, planes = {}, layers = {}, clips = [];
   const has = kind => sides.some(side => evidence[side]?.[kind]);
   const readOnly = !save;
@@ -79,9 +95,11 @@ export function evidenceViewer(task, evidence, range, save) {
   let zoom = 1, expanded = "", marking = false, syncing = false;
   let marks = [], player;
   const view = h("div.va-compare");
+  // Measure the space available for layouts, even when the wipe is narrower.
+  const stage = h("div.va-stage", {}, view);
   const hint = h("p.va-meta", { hidden: true }, word("placeHint"));
   const controls = h("div.va-controls");
-  const choose = (key, fn) => action(key, () => {
+  function preservePosition(fn) {
     // The point in the middle of the pane stays in the middle after the change. A pane that stood at an
     // edge stays at that edge: one that showed the top of the capture still shows it.
     const visible = panes[expanded || "after"];
@@ -95,25 +113,35 @@ export function evidenceViewer(task, evidence, range, save) {
       pane.scrollLeft = place(x, pane.clientWidth, pane.scrollWidth);
       pane.scrollTop = place(y, pane.clientHeight, pane.scrollHeight);
     }
-  });
-  const photos = choose("photo", () => { kind = "image"; player?.pause(); });
-  const motion = choose("video", () => { kind = "video"; marking = false; });
+  }
+  const choose = (key, fn) => action(key, () => preservePosition(fn));
+  const photos = choose("photo", () => { kind = "image"; expanded = ""; player?.pause(); });
+  const motion = choose("video", () => { kind = "video"; expanded = ""; marking = false; });
   const split = choose("split", () => { wipe = false; expanded = ""; chosen = true; });
   const dividerMode = choose("wipe", () => { wipe = true; expanded = ""; chosen = true; });
-  const markButton = choose("markProblem", () => { marking = !marking; if (marking && wipe) wipe = false; });
+  const markButton = action("markProblem", () => marking ? cancelMark() : markImage());
   const zoomControl = visualChoice(word("zoom"), [1, 1.5, 2, 3].map(n => [String(n), n === 1 ? word("zoomFit") : (n * 100) + "%"]), value => {
-    zoom = Number(value); update();
+    preservePosition(() => { zoom = Number(value); });
   }, "va-zoom");
   const divider = h("input.va-divider", { type: "range", min: 0, max: 100, value: 50, "aria-label": word("divider") });
-  divider.oninput = () => view.style.setProperty("--cut", divider.value + "%");
-  const bar = (...items) => h("div.va-buttons", {}, items);
-  controls.append(bar(has("image") && has("video") ? [photos, motion] : []),
-    bar(sameImages ? [split, dividerMode] : [], zoomControl, markButton));
+  divider.oninput = () => {
+    view.style.setProperty("--cut", divider.value + "%");
+    updateMarkButton();
+  };
+  const picker = h("div.va-format", {}, has("image") && has("video") ? [photos, motion] : []);
+  const layouts = h("div.va-format");
+  const info = h("button.icon-btn.va-info", { type: "button", title: word("details"), "aria-label": word("details"), onclick: () => {
+    const close = openModal(h("div", {}, h("h2.modal-title", {}, word("details")),
+      h("p", {}, captureLabel(evidence)), h("p", {}, [evidence.fixture, evidence.state].join(" · ")),
+      sides.map(side => h("p", {}, word(side) + " · ", h("code", {}, range[side === "before" ? "base" : "head"]))),
+      h("div.modal-actions", {}, h("button.btn", { type: "button", onclick: () => close() }, t("keys.ok")))));
+  } }, iconEl("help"));
+  controls.append(picker, layouts, zoomControl, markButton);
   const list = h("ol.va-marks");
-  const expandButtons = {}, timeButtons = {};
-  function addMark(side, anchor) {
+  const expandButtons = {}, timeButtons = {}, resetCursor = {};
+  function addMark(side, anchor, initial) {
     player?.pause();
-    compose({ side, ...anchor }, task, evidence, save, () => { marking = false; update(); });
+    compose({ ...anchor, side }, task, evidence, save, () => { marking = false; update(); }, remember, initial);
   }
   for (const side of sides) {
     const asset = evidence[side] || {};
@@ -123,8 +151,11 @@ export function evidenceViewer(task, evidence, range, save) {
     if (video) { video.muted = true; clips.push({ side, video, cue: asset.cue || 0 }); }
     const plane = planes[side] = h("div.va-plane", {}, img, video, layer);
     if (img) {
-      const sizeImage = () => plane.style.setProperty("--image-aspect", String(img.naturalWidth / img.naturalHeight));
-      img.addEventListener("load", () => { sizeImage(); autoLayout(); });
+      const sizeImage = () => {
+        view.style.setProperty(`--${side}-aspect`, String(img.naturalWidth / img.naturalHeight));
+        view.style.setProperty(`--${side}-width`, img.naturalWidth + "px");
+      };
+      img.addEventListener("load", () => { sizeImage(); autoLayout(); updateMarkButton(); });
       if (img.naturalHeight) sizeImage();
     }
     const status = h("p.va-empty", { hidden: true }, word("loadFailed"));
@@ -132,8 +163,9 @@ export function evidenceViewer(task, evidence, range, save) {
     let start = null, ghost = null, cursor = { x: .5, y: .5 };
     const clear = () => { start = null; ghost?.remove(); ghost = null; };
     const preview = anchor => { ghost?.remove(); ghost = marker(anchor, "+"); plane.append(ghost); };
+    resetCursor[side] = clear;
     plane.onpointerdown = e => {
-      if (!marking || kind !== "image" || !img || e.button !== 0) return;
+      if (readOnly || (!marking && e.pointerType !== "mouse") || kind !== "image" || !img || !img.naturalWidth || e.button !== 0) return;
       e.preventDefault(); start = point(e, plane); plane.setPointerCapture(e.pointerId); preview(start);
     };
     plane.onpointermove = e => { if (start) preview(selection(start, point(e, plane))); };
@@ -142,13 +174,35 @@ export function evidenceViewer(task, evidence, range, save) {
       if (!start) return;
       const anchor = selection(start, point(e, plane)); clear(); addMark(side, anchor);
     };
+    plane.onfocus = () => {
+      if (!marking || !img || !img.naturalWidth) return;
+      const frame = pane.getBoundingClientRect();
+      const cut = Number(divider.value) / 100;
+      const mid = !divider.hidden ? (side === "before" ? cut / 2 : (1 + cut) / 2) : .5;
+      cursor = point({ clientX: frame.left + mid * frame.width, clientY: frame.top + frame.height / 2 }, plane);
+      preview(cursor);
+    };
+    plane.onblur = clear;
     plane.onkeydown = e => {
-      if (!marking || !img) return;
+      if (!marking || !img || !img.naturalWidth) return;
       const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-      if (move) { e.preventDefault(); cursor = { x: clamp(cursor.x + move[0] * .025), y: clamp(cursor.y + move[1] * .025) }; preview(cursor); }
+      if (move) {
+        e.preventDefault();
+        cursor = { x: clamp(cursor.x + move[0] * .025), y: clamp(cursor.y + move[1] * .025) };
+        preview(cursor);
+        ghost.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        // The focused image may cross under the other half of a wipe.
+        if (!divider.hidden) {
+          const bounds = view.getBoundingClientRect();
+          const x = (ghost.getBoundingClientRect().left + ghost.offsetWidth / 2 - bounds.left) / bounds.width * 100;
+          const cut = Number(divider.value);
+          divider.value = String(side === "before" ? Math.max(cut, x + 5) : Math.min(cut, x - 5));
+          divider.oninput();
+        }
+      }
       else if (["Enter", " "].includes(e.key)) { e.preventDefault(); clear(); addMark(side, cursor); }
     };
-    const pane = panes[side] = h("div.va-scroll", {}, plane);
+    const pane = panes[side] = h("div.va-scroll", {}, h("div.va-canvas", {}, plane));
     pane.onscroll = () => {
       if (syncing) return;
       const other = panes[side === "before" ? "after" : "before"];
@@ -157,47 +211,57 @@ export function evidenceViewer(task, evidence, range, save) {
       other.scrollLeft = pane.scrollLeft; other.scrollTop = pane.scrollTop;
       syncing = false;
     };
-    const expand = expandButtons[side] = choose("expand", () => { expanded = expanded === side ? "" : side; wipe = false; });
+    const expand = expandButtons[side] = choose(side, () => { expanded = expanded === side ? "" : side; });
+    layouts.append(expand);
     const stamp = timeButtons[side] = action(side === "after" ? "markAfter" : "markBefore", () => addMark(side, { time: video.currentTime }));
     const missing = h("p.va-empty", {}, word("noCapture"));
     const fig = figures[side] = h("figure.va-side", { dataset: { side } },
-      h("figcaption", {}, h("b", {}, word(side)), h("code", { title: range[side === "before" ? "base" : "head"] }, (range[side === "before" ? "base" : "head"] || "").slice(0, 8)), expand),
+      h("figcaption", {}, word(side)),
       pane, missing, status, stamp, asset.unmatched && h("p.va-unmatched", {}, word("unmatched") + " · " + asset.unmatched));
     view.append(fig);
   }
+  if (sameImages) layouts.append(split, dividerMode);
   view.append(divider);
   if (clips.length) player = playback(clips);
-  const block = h("section.va-evidence", {}, h("div.va-evidence-head", {}, h("h3", {}, evidence.label),
-    h("details.va-info", {}, h("summary", {}, [evidence.viewport, themeName(evidence.theme)].join(" · ")),
-      h("p.va-meta", {}, [evidence.fixture, evidence.state].join(" · ")))),
-    controls, hint, view, player?.el, list);
+  const block = h("section.va-evidence", {}, h("div.va-evidence-head", {},
+    h("h3", {}, evidence.label), task.evidence.length === 1 && h("span.va-meta", {}, captureLabel(evidence).slice(evidence.label.length))),
+    controls, info, hint, stage, player?.el, list);
   function update() {
     const activeWipe = wipe && kind === "image" && !expanded;
+    view.classList.toggle("marking", marking);
+    view.classList.toggle("editable", !readOnly && kind === "image");
     view.classList.toggle("wipe", activeWipe); view.classList.toggle("one", Boolean(expanded));
-    view.classList.toggle("fit", kind === "image" && !expanded && !activeWipe);
+    view.classList.toggle("fit", kind === "image");
     view.style.setProperty("--zoom", String(zoom));
     divider.hidden = !activeWipe;
+    divider.disabled = marking;
+    layouts.hidden = !has(kind);
     split.hidden = dividerMode.hidden = kind !== "image";
     zoomControl.hidden = kind !== "image";
     markButton.hidden = readOnly || kind !== "image";
+    const markLabel = word(marking ? "cancel" : "markProblem");
+    markButton.title = markLabel + (marking ? " (Esc)" : " (M)");
+    markButton.setAttribute("aria-label", markLabel);
+    markButton.replaceChildren(iconEl(marking ? "x" : "pointer"), h("span.va-mark-name", {}, markLabel));
+    updateMarkButton();
     hint.hidden = !marking;
     for (const [b, state] of [[photos, kind === "image"], [motion, kind === "video"], [split, !activeWipe && !expanded], [dividerMode, activeWipe], [markButton, marking]]) b.setAttribute("aria-pressed", String(state));
     if (player) player.el.hidden = kind !== "video";
     for (const side of sides) {
       const fig = figures[side], plane = planes[side], asset = evidence[side];
+      if (!marking) resetCursor[side]();
       fig.hidden = Boolean(expanded && expanded !== side);
       panes[side].hidden = !asset?.[kind]; fig.querySelector(".va-empty").hidden = Boolean(asset?.[kind]);
       for (const media of plane.querySelectorAll("img, video")) media.hidden = media.tagName !== (kind === "video" ? "VIDEO" : "IMG");
-      plane.style.width = (kind === "image" ? zoom * 100 : 100) + "%";
       plane.classList.toggle("drawing", marking && Boolean(asset?.image));
       plane.tabIndex = marking && asset?.image ? 0 : -1;
       if (plane.tabIndex === 0) { plane.setAttribute("role", "button"); plane.setAttribute("aria-label", word(side) + " · " + word("markProblem")); }
       else { plane.removeAttribute("role"); plane.removeAttribute("aria-label"); }
       layers[side].hidden = kind !== "image";
       timeButtons[side].hidden = readOnly || kind !== "video" || !asset?.video;
-      expandButtons[side].textContent = word(expanded === side ? "collapse" : "expand");
+      expandButtons[side].title = expanded === side ? word("collapse") : word("expand") + " · " + word(side);
       expandButtons[side].setAttribute("aria-pressed", String(expanded === side));
-      expandButtons[side].setAttribute("aria-label", word(expanded === side ? "collapse" : "expand") + " · " + word(side));
+      expandButtons[side].disabled = !asset?.[kind];
     }
   }
   function setMarks(all) {
@@ -213,7 +277,7 @@ export function evidenceViewer(task, evidence, range, save) {
   // Side by side is for captures that stay readable at half the pane; a wider one opens under the wipe.
   function autoLayout() {
     if (chosen || !sameImages || kind !== "image" || expanded || marking) return;
-    const width = view.clientWidth;
+    const width = stage.clientWidth;
     // the capture's own CSS width ("390 × 844"), not its pixels: a phone shot taken at scale 2 is half as wide
     const css = Number(String(evidence.viewport || "").match(/(\d{3,5})\s*[×x]\s*\d{3,5}/)?.[1]) || 0;
     const natural = css || Math.max(...sides.map(side => planes[side].querySelector("img")?.naturalWidth || 0));
@@ -222,17 +286,42 @@ export function evidenceViewer(task, evidence, range, save) {
     if (next === wipe) return;
     wipe = next; update();
   }
-  if (sameImages && "ResizeObserver" in window) new ResizeObserver(autoLayout).observe(view);
+  if (sameImages && "ResizeObserver" in window) new ResizeObserver(autoLayout).observe(stage);
   update(); setMarks([]);
+  function markSide() {
+    if (expanded && evidence[expanded]?.image) return expanded;
+    return evidence.after?.image && (!wipe || divider.value !== "100") ? "after" : "before";
+  }
+  function updateMarkButton() {
+    markButton.disabled = !marking && !planes[markSide()].querySelector("img")?.naturalWidth;
+  }
   function markImage() {
-    if (readOnly || !has("image")) return;
+    const side = markSide();
+    if (readOnly || !planes[side].querySelector("img")?.naturalWidth) return;
     player?.pause();
-    kind = "image"; wipe = false; marking = true;
+    kind = "image"; marking = true;
     if (expanded && !evidence[expanded]?.image) expanded = "";
     update();
-    const side = expanded || (evidence.after?.image ? "after" : "before");
-    hint.scrollIntoView({ block: "start" });
+    hint.scrollIntoView({ block: "nearest", behavior: "instant" });
     planes[side].focus({ preventScroll: true });
   }
-  return { el: block, setMarks, markImage, stop: () => player?.pause() };
+  function cancelMark() {
+    if (!marking) return;
+    marking = false;
+    update();
+    markButton.focus({ preventScroll: true });
+  }
+  function swap() {
+    if (sides.every(side => evidence[side]?.[kind])) expandButtons[expanded === "before" ? "after" : "before"].click();
+  }
+  function restore({ anchor, text }) {
+    if (!sides.includes(anchor?.side) || !evidence[anchor.side] || typeof text !== "string") return;
+    if (anchor.time != null) {
+      kind = "video";
+      player?.go(anchor.side, anchor.time);
+      update();
+    }
+    addMark(anchor.side, anchor, text);
+  }
+  return { el: block, setMarks, markImage, cancelMark, swap, restore, stop: () => player?.pause() };
 }

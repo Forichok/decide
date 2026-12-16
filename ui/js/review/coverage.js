@@ -67,6 +67,8 @@ export function trackCoverage(s, onError) {
   function measure() {
     frame = null;
     if (stopped || document.visibilityState !== 'visible') return;
+    // A changed line behind the sticky controls has not been shown.
+    const bottom = document.querySelector('.cr-bar')?.getBoundingClientRect().top ?? innerHeight;
     const next = { ...s.rv.coverage };
     let changed = false;
     for (const [id, { el }] of s.loaded) {
@@ -79,8 +81,8 @@ export function trackCoverage(s, onError) {
       }
       if (hidden) continue;
       const rect = el.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) continue;
-      for (const [owner, value] of Object.entries(el.coveragePieces?.() ?? { [id]: el.coverageState() })) {
+      if (rect.bottom <= 0 || rect.top >= bottom || rect.right <= 0 || rect.left >= innerWidth) continue;
+      for (const [owner, value] of Object.entries(el.coveragePieces(bottom))) {
         if (rank(value) <= rank(next[owner])) continue;
         next[owner] = pending[owner] = value;
         changed = true;

@@ -5,7 +5,11 @@ description: Use when the owner asks for /decide:visual or wants to accept a pro
 
 # decide:visual
 
-Build a round around what the owner does and sees. Put the main changes in the overview and give each task a short reproduction.
+Give each task one action the owner can judge independently, such as
+“Find overdue tasks”. The page opens one task at a time. Put the most
+telling capture first and describe the visible result in `afterText`.
+Give short steps for repeating the action. Keep the overview for changes
+that affect several tasks.
 
 ## Pick the revisions
 

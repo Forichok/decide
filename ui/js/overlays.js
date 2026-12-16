@@ -4,7 +4,7 @@
 import { h, icon, $ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { mdInline } from "./md.js";
-import { describe, finalizeAnswers, isResolved, missingMine, visibleQuestions } from "./logic.js";
+import { describe, finalizeAnswers, isResolved, missingMine, usesRecommendation, visibleQuestions } from "./logic.js";
 import { sameOrigin } from "./media.js";
 import { startAnnotate } from "./annotate.js";
 
@@ -177,12 +177,14 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
   const open = visible.filter((q) => !isResolved(q, answers[q.id]));
   // Questions marked mine block the send until the user answers them.
   const mine = missingMine(spec, answers);
+  const proposed = finalizeAnswers(spec, answers, { fill: "recommend" });
+  const allRecommended = open.every(q => usesRecommendation(q, proposed[q.id]));
   const words = reviewWords();
   const list = h("div.rv-list");
   // The digest marks "left to the agent" with an emoji; on the page it is the same hand as the "Agent decides" chip.
   const handed = (text) => (text.startsWith("🤝 ") ? [h("i.rv-ic", { html: icon("hand") }), text.slice("🤝 ".length)] : [text]);
   const render = () => {
-    const final = finalizeAnswers(spec, answers, { fill: fillMode });
+    const final = fillMode === "recommend" ? proposed : finalizeAnswers(spec, answers, { fill: fillMode });
     list.replaceChildren(
       ...visible.map((q, i) =>
         h(
@@ -201,7 +203,7 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
       "label.rv-choice",
       {},
       h("input", { type: "radio", name: "rv-fill", value: mode, checked: fillMode === mode, onchange: () => ((fillMode = mode), render()) }),
-      h("span", {}, t(`review.fill.${mode}`)),
+      h("span", {}, t(mode === "recommend" && !allRecommended ? "review.fill.delegate" : `review.fill.${mode}`)),
     );
   const status = mine.length
     ? h("div.rv-warn.block", { html: icon("hand") }, h("div.rv-body", {}, h("p", {}, t("review.mine", mine.length)), h("ul.rv-mine", {}, mine.map((q) => h("li", { html: mdInline(q.title) })))))
@@ -238,15 +240,17 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
       list,
       comment && h("p.rv-comment", {}, t("review.comment", comment)),
       name && h("label.rv-name", {}, h("span", {}, t("review.name")), name),
-      h("div.modal-actions", {}, back, send),
-      h("p.modal-hint", {}, t("review.hint")),
+      h("div.modal-actions", {}, !askName && !mine.length && h("p.modal-hint", {}, t("review.hint")), back, send),
     ),
     { wide: true },
   );
   return { send: () => send.click() };
 }
 
-const reviewWords = () => ({
+export const reviewWords = () => ({
+  yesBut: (text) => t("sum.condition", text),
+  none: (text) => t("quick.noneSet", text),
+  later: (text) => t("sum.later", text),
   explain: t("rv.explain"),
   skip: t("rv.skip"),
   delegate: t("rv.delegate"),
@@ -265,6 +269,7 @@ const KEYS = [
   ["1–9", "keys.pick"],
   ["J / K", "keys.move"],
   ["N", "keys.next"],
+  ["⌘K", "keys.find"],
   ["R", "keys.rec"],
   ["E", "keys.explain"],
   ["D", "keys.delegate"],

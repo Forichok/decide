@@ -111,7 +111,8 @@ function compact(q, a) {
   if (selected) r.selected = selected;
   if (a.other.trim()) r.other = a.other.trim();
   Object.assign(r, own);
-  if (a.note.trim()) r.note = a.note.trim();
+  const note = [a.flag === "none" && a.noteBeforeNone?.trim(), a.note.trim()].filter(Boolean).join("\n");
+  if (note) r.note = note;
   // "Yes, but…": the requirement belongs to what was picked, so it goes only with a pick.
   if (a.condition?.trim() && (r.selected?.length || r.other)) r.condition = a.condition.trim();
   if (a.flag === "later" && a.revisit?.trim()) r.revisit = a.revisit.trim();
@@ -148,12 +149,21 @@ const WORDS = {
   later: (revisit) => `Later${revisit ? `: ${revisit}` : ""}`,
 };
 
+// A delegated question can have no recommendation at all, for example a free text field.
+export function usesRecommendation(q, r) {
+  if (q.type === "tradeoff") return Number.isFinite(q.recommendedAt) && r?.value === q.recommendedAt;
+  if (q.type === "rank") return Boolean(q.default?.length && q.default.every((id, i) => r?.order?.[i] === id));
+  if (!r?.selected?.length || r.other) return false;
+  const rec = recommendedIds(q);
+  return r.selected.every(id => rec.includes(id));
+}
+
 export function describe(q, r, w = WORDS) {
   if (!r) return "—";
   const parts = [];
   if (r.flag === "explain") parts.push(w.explain);
   if (r.flag === "skip") parts.push(r.auto ? w.autoSkip : w.skip);
-  if (r.flag === "delegate") parts.push(r.auto ? w.autoDelegate : w.delegate);
+  if (r.flag === "delegate") parts.push(r.auto && usesRecommendation(q, r) ? w.autoDelegate : w.delegate);
   // The page may pass a translation without the ready answers: the English words fill in.
   if (r.flag === "none") parts.push((w.none ?? WORDS.none)(r.note));
   if (r.flag === "later") parts.push((w.later ?? WORDS.later)(r.revisit));

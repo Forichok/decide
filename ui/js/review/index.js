@@ -6,11 +6,12 @@
 // The parts: overview.js (title, overview, rail, bar), chapters.js (cards and folded groups, loaded
 // as they come near), hunk.js (one piece: lines, notes, the box). They share the state `s` made here.
 
-import { h, $ } from "../dom.js";
+import { h, $, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { eyebrow } from "../header.js";
 import { modalOpen, openModal, toast } from "../overlays.js";
 import { getRound, holdReload, reviewAsk, reviewComment, reviewRead, reviewUncomment, submitRound } from "../net.js";
+import { renderRoute } from "./route.js";
 import { createChapters } from "./chapters.js";
 import { trackCoverage, showFiles, coverageWarning } from "./coverage.js";
 import { composer } from "./hunk.js";
@@ -21,6 +22,7 @@ import { markOf, paintResolutions, resolutionsOf, saveResolution } from "./resol
 import { answerOf, decisionsOf, paintDecisions, saveDecision } from "./decisions.js";
 
 const KEYS = [
+  ["N", "cr.key.next"],
   ["J  K", "cr.key.step"],
   ["R", "cr.key.read"],
   ["↑  ↓", "cr.key.lines"],
@@ -39,7 +41,7 @@ export function mountReview(round, env) {
     listening: round.listening !== false,
     seq: round.seq || 0,
     loaded: new Map(), // piece id → {piece, el, group}: the pieces on screen
-    draft: null, // the open box: {hunk, group, line?, side?, kind, text, edit?}
+    draft: null, // the open box: {hunk, view?, line?, side?, kind, text, edit?}
     box: null, // its element
     note: "", // the words that go with the verdict
     current: "overview",
@@ -100,7 +102,9 @@ export function mountReview(round, env) {
   };
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEY) || "{}");
-    if (kept.draft?.hunk && (kept.draft.text || "").trim()) s.draft = kept.draft;
+    if (kept.draft?.hunk && (kept.draft.text || "").trim()) {
+      s.draft = { ...kept.draft, view: kept.draft.hunk };
+    }
     if (typeof kept.note === "string") s.note = kept.note;
   } catch {}
   holdReload("view", () => Boolean((s.draft?.text || "").trim() || s.note.trim()));
@@ -147,9 +151,17 @@ export function mountReview(round, env) {
   $("#bar").hidden = true;
   const title = renderTitle(s);
   const rail = renderRail(s);
+  s.route = renderRoute(s);
   const bar = renderBar(s);
+  s.reveal = (el) => {
+    const bounds = el.getBoundingClientRect();
+    if (bounds.bottom <= bar.el.getBoundingClientRect().top && bounds.top >= 0) return;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+  };
   const chapters = createChapters(s);
-  const chapterButton = h("button.chip.cr-chapters-button", { type: "button", "aria-expanded": "false", "aria-controls": "cr-chapters-menu" }, t("cr.rail"));
+  const chapterButton = h("button.chip.cr-chapters-button", {
+    type: "button", "aria-label": t("cr.rail"), "aria-expanded": "false", "aria-controls": "cr-chapters-menu",
+  }, t("cr.rail"), bar.compact, iconEl("chevron"));
   const chapterMenu = h("div.cr-chapters-menu.glass", { id: "cr-chapters-menu", hidden: true });
   const chapterNav = h("div.cr-chapters-nav", {}, chapterButton, chapterMenu);
   const closeChapters = () => {
@@ -159,7 +171,14 @@ export function mountReview(round, env) {
   chapterButton.addEventListener("click", () => {
     chapterMenu.hidden = !chapterMenu.hidden;
     chapterButton.setAttribute("aria-expanded", String(!chapterMenu.hidden));
-    if (!chapterMenu.hidden) rail.el.querySelector("button")?.focus();
+    if (!chapterMenu.hidden) rail.el.querySelector("button")?.focus({ preventScroll: true });
+  });
+  chapterNav.addEventListener("mousedown", (e) => {
+    const button = e.target.closest("button");
+    if (!button || e.button !== 0) return;
+    // Safari moves focus to the page on button presses, which closes the picker before click.
+    e.preventDefault();
+    button.focus({ preventScroll: true });
   });
   chapterMenu.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -184,12 +203,12 @@ export function mountReview(round, env) {
   narrow.addEventListener("change", moveRail);
   moveRail();
   const overview = renderOverview(s);
-  overview.append(h("p.cr-thread-hint", {}, h("button.link-btn", {
+  overview.querySelector(".cr-details").append(h("p.cr-thread-hint", {}, h("button.link-btn", {
     type: "button", onclick: () => document.querySelector(".round-thread-button")?.click(),
   }, t("thread.reviewLink"))));
   $("#main").replaceChildren(h("div.cr-view", {}, eyebrow({ ...env, help: openKeys }), title.el, overview, chapters.el, bar.el));
-  const topBar = document.querySelector(".cr-view .eyebrow");
-  topBar.append(chapterNav);
+  $(".cr-stats", bar.el).before(chapterNav);
+  document.title = $(".cr-title").textContent + " — decide";
   window.scrollTo({ top: 0, behavior: "instant" });
 
   s.paint = () => {
@@ -232,10 +251,17 @@ export function mountReview(round, env) {
     el.focus({ preventScroll: true });
     s.paint();
   };
-  s.goReviewers = (id) => {
+  s.goRisk = (risk, i) => {
+    if (!s.spec.chapters.some(c => c.id === risk.chapter)) return s.goReport("risks", i);
+    return Number.isInteger(risk.place) ? s.goPlace(risk.chapter, risk.place) : s.go(`ch:${risk.chapter}`);
+  };
+  s.goReviewers = id => s.goReport("reviewers", id);
+  s.goReport = (key, id) => {
     ++jump;
-    const section = overview.querySelector(".cr-reviewers");
-    const el = (id && [...section.querySelectorAll("[data-finding]")].find(card => card.dataset.finding === id)) || section;
+    const section = overview.show(key);
+    const target = key === "risks" ? section.querySelectorAll(".cr-risks > li")[id]
+      : id && [...section.querySelectorAll("[data-finding], [data-resolution]")].find(card => (card.dataset.finding ?? card.dataset.resolution) === id);
+    const el = target || section;
     s.current = "overview";
     el.setAttribute("tabindex", "-1");
     el.scrollIntoView({ behavior: "instant", block: "start" });
@@ -278,6 +304,8 @@ export function mountReview(round, env) {
     if (!row || ticket !== jump) return;
     s.current = `ch:${chapter}`;
     row.scrollIntoView({ behavior: "instant", block: "center" });
+    row.setAttribute("tabindex", "-1");
+    row.focus({ preventScroll: true });
     row.classList.remove("flash");
     requestAnimationFrame(() => row.classList.add("flash"));
     rail.paint();
@@ -399,10 +427,11 @@ export function mountReview(round, env) {
       return s.box?.focusText();
     }
     if (s.draft) closeBox();
-    s.draft = { text: "", ...d, group: s.loaded.get(d.view || d.hunk)?.group || "" };
+    s.draft = { text: "", ...d };
     s.box = composer(s);
     chapters.paintPiece(d.hunk);
     s.box.focusText();
+    s.reveal(s.box);
   };
   s.send = async () => {
     const d = s.draft;
@@ -413,13 +442,15 @@ export function mountReview(round, env) {
     try {
       if (d.kind === "question") await reviewAsk(round.id, { question: d.hunk, text, ...at });
       else await reviewComment(round.id, d.edit ? { id: d.edit, kind: d.kind, text } : { hunk: d.hunk, kind: d.kind, text, ...at });
-      closeBox();
-      if (d.kind === "question") toast(t(s.listening ? "cr.askSent" : "cr.askKept"));
-      await refresh();
     } catch (e) {
-      failed(e);
+      return failed(e);
+    } finally {
+      // The write is complete. Refreshing this comment must not block sending the next one.
+      s.sending = false;
     }
-    s.sending = false;
+    if (s.draft === d && d.text.trim() === text) closeBox();
+    if (d.kind === "question") toast(t(s.listening ? "cr.askSent" : "cr.askKept"));
+    await refresh();
   };
   s.remove = async (id) => {
     try {
@@ -446,7 +477,8 @@ export function mountReview(round, env) {
       await reviewRead(round.id, chapter, read);
       await refresh();
       // Reading on: the next chapter is where the eye goes.
-      const next = chapterIds[chapterIds.indexOf(chapter) + 1];
+      const at = chapterIds.indexOf(chapter);
+      const next = [...chapterIds.slice(at + 1), ...chapterIds.slice(0, at)].find(id => !isRead(id));
       if (read && next) s.go(`ch:${next}`);
     } catch (e) {
       failed(e);
@@ -454,7 +486,7 @@ export function mountReview(round, env) {
   };
 
   // ---- the verdict
-  s.verdict = async (first, focusNote = false) => {
+  s.verdict = async (focusNote = false) => {
     const writes = [...answering.values(), ...saving.values(), ...resolving.values()];
     if (writes.length && (await Promise.all(writes)).includes(false)) return;
     if (modalOpen()) return;
@@ -463,31 +495,26 @@ export function mountReview(round, env) {
       s.box?.scrollIntoView({ behavior: reduced.matches ? "auto" : "smooth", block: "center" });
       return s.box?.focusText();
     }
-    let verdict = first ?? s.suggested();
+    let verdict = s.suggested();
     const n = s.counts();
     const checks = s.checks();
     const unread = s.spec.chapters.filter((c) => !isRead(c.id));
     const title = h("h2.modal-title");
     const text = h("p");
     const alerts = h("div.cr-alerts");
-    const confirm = h("button.btn.primary", { type: "button", "data-autofocus": focusNote ? null : true, onclick: () => submit() });
+    const confirm = h("button.btn.primary", { type: "button", onclick: () => submit() });
     const note = h("textarea", { rows: 3, id: "cr-verdict-note", "data-autofocus": focusNote ? true : null, placeholder: t("cr.notePh") });
     note.value = s.note;
     note.addEventListener("input", () => {
       s.note = note.value;
       s.persist();
     });
-    // The bar's button already said which verdict: the dialog confirms it and offers the others on request.
+    // The suggested verdict is selected. Changing it updates the warnings before confirmation.
     const seg = h(
       "div.cr-seg",
-      { role: "group", "aria-label": t("cr.verdictLabel"), hidden: Boolean(first) },
-      ["return", "nits", "approve"].map((v) => h("button", { type: "button", dataset: { verdict: v }, onclick: () => pick(v) }, t(`cr.v.${v}`))),
+      { role: "group", "aria-label": t("cr.verdictLabel") },
+      ["return", "nits", "approve"].map((v) => h("button", { type: "button", dataset: { verdict: v }, "data-autofocus": !focusNote && v === verdict, onclick: () => pick(v) }, t(`cr.v.${v}`))),
     );
-    const change = h("button.link-btn.cr-verdict-change", { type: "button", hidden: !first, onclick: () => {
-      seg.hidden = false;
-      change.hidden = true;
-      seg.querySelector('[aria-pressed="true"]')?.focus();
-    } }, t("cr.verdictChange"));
     const alert = (kind, level, ...body) => h(`div.cr-alert${level === "danger" ? ".danger" : ""}`, { dataset: { alert: kind } }, body);
     function decisionWarning(kind, level, places) {
       if (!places.length) return null;
@@ -511,7 +538,7 @@ export function mountReview(round, env) {
           approving && decisionWarning("decisionNo", "danger", decisionsOf(s).filter((d) => answerOf(s, d) === "no")),
           approving && decisionWarning("decisions", "warn", decisionsOf(s).filter((d) => answerOf(s, d) === null)),
           approving && unmarked > 0 && alert("resolution", "warn", t("cr.followup.unmarked", unmarked), " ",
-            h("button.link-btn", { type: "button", onclick: () => { close(); overview.querySelector("#cr-resolutions").focus(); } }, t("cr.followup.seeReplies"))),
+            h("button.link-btn", { type: "button", onclick: () => { close(); s.goReport("resolved"); } }, t("cr.followup.seeReplies"))),
           approving && s.rv.newer && alert("newer", "warn", t("cr.alert.newer", s.rv.snapshot.head.slice(0, 7), s.rv.newer.head.slice(0, 7))),
           approving && checks.missing > 0 && alert(failed.length ? "checks-missing" : "checks", "warn", h("b", {}, t("cr.alert.missing", checks.missing)), " ", t("cr.alert.missingText")),
           approving && !checks.total && alert("checks", "warn", h("b", {}, t("cr.alert.noChecks")), " ", t("cr.alert.noChecksText")),
@@ -560,7 +587,6 @@ export function mountReview(round, env) {
         h("p.cr-verdict-commit", {}, t("cr.commit", s.rv.snapshot.head.slice(0, 7), s.rv.snapshot.headRef || "HEAD")),
         seg,
         text,
-        change,
         alerts,
         // the tally of comments, when there is one: three zeros say what the line above already said
         n.fix + n.nit + n.question > 0 && h(
@@ -579,6 +605,13 @@ export function mountReview(round, env) {
   };
   // ---- keys: J/K and R come through main.js; Esc here closes an empty box
   const onKey = (e) => {
+    if (["n", "т"].includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        !modalOpen() && !e.target.closest?.("input, textarea, select, [contenteditable]")) {
+      e.preventDefault();
+      closeChapters();
+      s.route.jump();
+      return;
+    }
     if (e.key === "Escape" && !chapterMenu.hidden && !modalOpen()) {
       e.preventDefault();
       closeChapters();
@@ -605,10 +638,12 @@ export function mountReview(round, env) {
     );
   }
 
-  // A box that came back with the page: its group is opened so that it is on screen again.
+  // Whole-file context resets on reload, so put the draft under the line in its owning hunk.
   if (s.draft) {
-    s.box = composer(s);
-    if (s.draft.group) chapters.show(s.draft.group).then(() => s.box?.scrollIntoView({ block: "center" }));
+    const { hunk } = s.draft;
+    const box = composer(s);
+    s.box = box;
+    chapters.piece(hunk, ownerOf(s, hunk), { unfold: false }).then(() => s.reveal(box));
   }
   const coverage = trackCoverage(s, failed);
   s.paint();

@@ -23,6 +23,7 @@ test('a deleted-file fix jumps to the old diff line and keeps the original side'
     git('rm', 'a.js'); git('commit', '-qm', 'delete');
     const follow = await d.must('POST', '/api/rounds', { mode: 'review', open: false, project: d.project, spec: { ...spec, previous: first.id, resolved: [{ ref, how: 'fixed', at: 'a.js:1', note: 'Removed the file.' }] } });
     await page.goto(`${d.origin}/?lang=en#r=${follow.id}`);
+    await page.locator('[data-panel="resolved"]').click();
     const row = page.locator(`#cr-resolutions [data-resolution="${ref}"]`);
     await expect(row).toContainText('line 1, removed');
     await row.getByRole('button', { name: 'Go to change' }).click();

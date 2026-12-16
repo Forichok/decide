@@ -91,7 +91,9 @@ it the tools can't tell where to keep the journal and screenshots.
    - **A question from the user** about one of the questions: answer it with
      `explain {project, round, question, askId, text}`, optionally with
      any media kind from [Pictures](#pictures), then call `wait` again. The page shows
-     that you are writing, so answer right away.
+     that you are writing, so answer right away. If the user quotes a phrase,
+     explain it in the context of their task. For a comparison, give one
+     concrete consequence of each choice.
    - **The answers**: the digest and the path of the answers JSON.
 
    **Don't end your turn while a round is open.** Answers reach you only
@@ -215,7 +217,7 @@ answers") so the user can catch a misunderstanding early.
 | `body`: markdown shown open under the tldr, for the facts the choice rests on: a short table, a quote, a list.                       | Numbers the user must see shouldn't hide behind a fold.           |
 | 2–4 real options. No filler options that exist only to lose.                                                                          | A fake choice is worse than no question.                          |
 | Exactly one option is `recommended`, and the value is the reason: `"recommended": "cheapest to undo"`.                                | Shown as ★ with the reason; can fill questions left unanswered.   |
-| `pros` / `cons`: up to three each, concrete. `metrics` use the same labels on every option of a question; numbers 1–5 render as dots. | Side-by-side comparison only works when the axes match.           |
+| Give up to three concrete `pros` and `cons` each. Use the same `metrics` labels and units across options. Write durations as strings such as `"2 days"`. | Compare aligns matching labels. Numbers 1–5 are ratings. |
 | `stakes: "high"` for money, personal data, auth, production data; `reversible: false` for anything that can't be undone.              | Both show as badges, so the user slows down where it matters.     |
 | `danger: true` on an option that can break something live.                                                                            | Shown as a warning.                                               |
 | `rules` (or `showIf`) for questions that only make sense after a certain answer.                                                       | Such questions become ghosts: grey, with a reason, one click to restore. They don't count. |

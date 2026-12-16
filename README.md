@@ -109,11 +109,15 @@ the result.
 1. Type `/decide` in Claude Code or `$decide` in Codex. Most of the time you
    don't have to: the agent opens decide on its own when a task has open
    choices.
-2. A tab opens with every question. Click, or use the keyboard: 1–9 picks,
-   J / K moves, ? lists the rest.
-3. Not sure about a question? Ask under it. The agent answers on the page
-   with text, a screenshot, a diagram or code.
-4. Press Done. The tab closes, and the agent gets your answers and carries on.
+2. Click an option or press `1`–`9`. **Compare** puts two options side by
+   side. You can switch either one and choose directly from the comparison.
+3. For an explanation, select the words you mean and click **?** beside
+   the question. With a live agent you can ask for an example, compare
+   tradeoffs or type your own question. Otherwise the request goes with
+   your answers.
+4. Press `/` or click the progress counter to find a question, note or reply.
+   Filter by open questions, important decisions or conversations.
+5. Press **Done** to check your answers before sending them.
 
 ## Code review
 
@@ -121,6 +125,12 @@ Ask your agent for `/decide:review` to read a committed change by chapter, leave
 line comments and give a verdict. On large or risky changes, independent
 reviewers run before the page opens. Change when they run and who reviews
 in [Settings](#settings).
+
+Press `N` to jump to the next item. The page starts with blocking findings,
+then takes you through replies, decisions, other findings, risks and unread
+chapters. You can open the checks and the full report at any point. The
+verdict button opens a confirmation where you can choose any of the three
+verdicts.
 
 When the agent comes back after a return, you see only what changed since
 and its reply to each of your comments. Mark each reply Accepted or Not fixed
@@ -133,6 +143,11 @@ like before and after. Each task shows the captures and steps to repeat it.
 Switch between side by side and a draggable divider for screenshots, or play
 the two recordings in sync. Mark a spot on a screenshot or a moment in a
 recording to send it back for recheck.
+
+Use `←` and `→` to move between tasks. Press `B` to flip between the two
+screenshots or `M` to mark a spot. Drag to outline a region. The four keys
+`1`–`4` let you accept, reject, set a condition or defer the current task.
+You give the overall verdict separately.
 
 On the first round, choose whether to compare automatically with the commit
 where each work branch started. Choose a different Before revision whenever
@@ -254,10 +269,14 @@ plain question with two answers, and you go through them with the keyboard:
 | ----------- | -------------------------------------- |
 | `←` / `→`   | Picks the left or the right answer     |
 | `↑`         | Skips the card                         |
-| `↓`         | Asks the agent to explain the card     |
+| `↓`         | Opens the question box for this card   |
 | `Enter`     | Opens a box for your own answer        |
 | `Backspace` | Takes the last answer back             |
-| `Esc`       | Stops and builds the brief             |
+| `Esc`       | Opens the finish dialog                |
+
+Use **?** beside a card to ask for an explanation. Open **Answers** to
+revise an earlier choice, even at the end of the deck. Cancel to keep
+the original answer. Your place in the deck stays the same.
 
 To the left of the deck the agent keeps a brief: the goal, then decisions,
 risks, conflicts and open questions. The bar on top shows how well the agent

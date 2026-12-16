@@ -48,6 +48,17 @@
   }
   .eyebrow:has(.inbox-btn:not([hidden])) .brand, .eyebrow:has(.round-thread-button) .brand { min-width: 44px; min-height: 44px; justify-content: center; margin-left: -12px; }
 }
+/* Keep the round switcher and its live count on one line on small phones. */
+.inbox-icon { display: none; }
+@media (max-width: 420px) {
+  .eyebrow { gap: clamp(1px, 5vw - 15px, 6px); padding-right: 4px; }
+  .inbox-btn .inbox-label { display: none; }
+  .eyebrow .inbox-btn { width: 44px; height: 44px; padding: 0; justify-content: center; }
+  .inbox-icon { display: grid; place-items: center; position: relative; }
+  .inbox-icon .i { width: 19px; height: 19px; }
+  .inbox-number { position: absolute; top: -7px; left: 10px; border-radius: 12px; padding: 0 4px; min-width: 15px;
+    background: var(--accent); color: var(--on-accent); font: 650 10px/15px var(--font); text-align: center; }
+}
 h1.title {
   font-size: var(--step-4);
   line-height: 1.12;
@@ -198,3 +209,27 @@ abbr.term:focus::after {
 }
 .bar.complete .bar-hint .hint-keys, .bar.complete .bar-hint .hint-touch { display: none; }
 .bar.complete .bar-hint .hint-ready { display: inline; }
+
+/* The questions header shares one line between round metadata and utilities. */
+.question-top .eyebrow { margin-bottom: var(--space-5); }
+.question-top .title { margin-bottom: 8px; overflow-wrap: anywhere; }
+.question-top .meta-row { gap: 4px 12px; align-items: center; margin-bottom: 4px; }
+.question-top .meta-row .chip.static { padding: 0; border: 0; background: none; }
+.question-top .meta-row .count { color: var(--tx); }
+.question-top .actions-row { flex-wrap: nowrap; gap: 2px; margin: 0 0 0 auto; align-items: center; }
+.question-top .fit-btn { padding: 4px 7px; }
+.question-top .fit-btn:hover { background: var(--surface-3); }
+.question-top .presence-note { margin: 0; font-size: 13px; align-items: baseline; }
+.question-top .presence-note .pn-dot { align-self: flex-start; margin-top: 7px; }
+.question-top .intro { margin-top: 16px; }
+.question-top + .sec, .question-top + .q-brief { margin-top: var(--space-5); }
+@media (max-width: 640px) {
+  .wrap:has(> .question-top) { padding-top: 12px; }
+  .question-top .eyebrow { margin-bottom: 18px; }
+  .question-top .meta-row { gap: 2px 9px; }
+  .question-top .meta-row .chip.static { font-size: 12px; }
+  .question-top .fit-btn { padding: 0 6px; min-height: 40px; gap: 5px; font-size: 12px; }
+  .question-top .fit-btn .i { width: 15px; height: 15px; }
+  .question-top .presence-note summary { padding-block: 0; }
+  .question-top + .sec, .question-top + .q-brief { margin-top: 16px; }
+}

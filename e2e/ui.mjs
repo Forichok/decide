@@ -32,3 +32,6 @@ export async function until(fn, ms = 8000) {
   }
   return last;
 }
+
+// On macOS, WebKit uses Option+Tab to include links and buttons in the tab order.
+export const tabKey = browserName => browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";

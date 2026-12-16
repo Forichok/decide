@@ -59,7 +59,9 @@ test("gear opens from the inbox, a questions round, swipe, journal and done; Bac
   await expect(page.locator(".done-view")).toBeVisible();
 });
 
-test("global level, project override, clear, and a failed save keeps the choice", async ({ page }) => {
+// Intercept the simulated disk error before a service worker can handle it.
+const routedTest = test.extend({ serviceWorkers: "block" });
+routedTest("global level, project override, clear, and a failed save keeps the choice", async ({ page }) => {
   const id = await d.open(spec());
   await enter(page, id);
   await expect(page.getByRole("heading", { name: "How much to ask", exact: true })).toBeVisible();
@@ -251,4 +253,23 @@ test("settings show one scope and the picker supports keyboard preview and cance
   await page.getByRole("button", { name: "In this project", exact: true }).click();
   await expect(projectLevel(page)).toBeVisible();
   await expect(globalLevel(page)).toBeHidden();
+});
+
+test("returning to a round does not pull the reader back after they scroll again", async ({ page }) => {
+  const id = await d.open(spec());
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  await page.locator(".card").last().waitFor();
+  await page.evaluate(() => window.scrollTo({ top: 550, behavior: "instant" }));
+  await settings(page).evaluate(button => button.click());
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.locator(".card").last().waitFor();
+  const positions = await page.evaluate(async () => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame(); await frame(); await frame();
+    const restored = scrollY;
+    window.scrollTo({ top: 80, behavior: "instant" });
+    await new Promise(resolve => setTimeout(resolve, 750));
+    return [restored, scrollY];
+  });
+  expect(positions).toEqual([550, 80]);
 });

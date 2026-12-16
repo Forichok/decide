@@ -132,3 +132,15 @@ test("a rule ghosts a question and removes an option, and changing the answer un
   await expect(card(page, "recover")).not.toHaveClass(/st-ghost/);
   await expect(opt(page, "store", "guest")).toHaveCount(1);
 });
+
+test("a ghost question no longer appears in the final answer check", async ({ page }) => {
+  const id = await d.open(spec());
+  await openRound(page, d, id);
+  await d.patch(id, { ghost: "tabs" }, { reason: "Out of scope" });
+  await expect(card(page, "tabs")).toHaveClass(/st-ghost/);
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-row")).toHaveCount(2, { timeout: 1200 });
+  await page.locator("#overlay .btn.primary").click();
+  await expect(page.locator(".done-view")).toBeVisible();
+  expect((await d.round(id)).result.answers).not.toHaveProperty("tabs");
+});

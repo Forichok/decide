@@ -21,16 +21,16 @@ export function renderHeader(spec, env) {
     [spec.budget ? t("meta.budget", spec.estimateMin, spec.budget) : t("meta.minutes", spec.estimateMin)],
     spec.sections.length && [t("meta.sections", spec.sections.length)],
     high && [t("meta.high", high), ".warn"],
-    env.live && [t(env.listening === false ? "meta.away" : "meta.live"), `.presence${env.listening === false ? ".away" : ".live"}`],
   ].filter(Boolean);
   return h(
-    "header.top",
+    "header.top.question-top",
     {},
     eyebrow(env),
     roundTabs(env),
     h("h1.title", {}, spec.title),
-    h("div.meta-row", {}, meta.map(([text, cls = ""]) => h(`span.chip.static${cls}`, {}, text))),
-    presenceNote(env.listening !== false),
+    h("div.meta-row", {}, meta.map(([text, cls = ""]) => h(`span.chip.static${cls}`, {}, text)),
+      env.pending && !env.offline && env.currentId && !spec.swipe && roundActions(env.currentId, spec.estimateMin)),
+    !env.offline && presenceNote(env.listening !== false),
     spec.intro && h("div.intro.rich", { html: md(spec.intro, g) }),
     spec.recap && h("div.panel.recap", {}, h("div.panel-h", { html: `${icon("spark")}${t("recap")}` }), h("div.rich", { html: md(spec.recap, g) })),
     spec.leftOut?.length > 0 &&
@@ -42,19 +42,13 @@ export function renderHeader(spec, env) {
         h("ul.left-out-list", {}, spec.leftOut.map((q) => h("li", { html: mdInline(q.title, g) }))),
       ),
     spec.context && h("details.panel.context", {}, h("summary", {}, h("div.panel-h", { html: `${icon("chevron", "chev")}${t("context")}` })), h("div.rich", { html: md(spec.context, g) })),
-    env.pending && !env.offline && env.currentId && !spec.swipe && roundActions(env.currentId),
     journalPanel(),
   );
 }
 
-// The live chip follows the agent: it comes and goes between its wait calls.
+// Keep one presence line as the agent comes and goes between wait calls.
 export function updatePresence(listening) {
   paintPresenceNote(document.querySelector(".presence-note"), listening);
-  const chip = document.querySelector(".meta-row .presence");
-  if (!chip) return;
-  chip.classList.toggle("live", listening);
-  chip.classList.toggle("away", !listening);
-  chip.textContent = t(listening ? "meta.live" : "meta.away");
 }
 
 // The line a user pastes into the agent's chat so it collects the answers (the same call the session-start notice names).
@@ -79,7 +73,8 @@ function paintPresenceNote(box, listening) {
     h(
       "details.pn-body",
       {},
-      h("summary", {}, h("span", {}, t("listen.away")), " ", h("span.pn-more", {}, t("listen.hurry"))),
+      h("summary", {}, h("span", {}, t("listen.awayShort")), " ", h("span.pn-more", { title: t("listen.hurry"), html: icon("chevron") })),
+      h("p", {}, t("listen.away")),
       h("p", {}, t("listen.hurryText")),
       h("div.paste-line", {}, h("code", {}, line), h("button.link-btn", { type: "button", onclick: () => navigator.clipboard?.writeText(line).catch(() => {}) }, t("listen.copy"))),
     ),
@@ -96,7 +91,9 @@ export function eyebrow(env) {
     h("a.brand", { href: REPO, ...out, title: t("brand.title") }, h("span.logo", { "aria-hidden": "true", html: LOGO }), h("span", {}, "decide")),
     h("span.conn", { title: t("conn") }),
     h("span.spacer"),
-    env.inbox && h("button.chip.ghost.inbox-btn", { type: "button", hidden: env.inbox.count < 2, "aria-label": t("inbox.open"), onclick: env.inbox.toggle }, t("inbox.button", env.inbox.count)),
+    env.inbox && h("button.chip.ghost.inbox-btn", { type: "button", hidden: env.inbox.count < 2, "aria-label": t("inbox.open"), onclick: env.inbox.toggle },
+      h("span.inbox-label", {}, t("inbox.button", env.inbox.count)), h("span.inbox-icon", { html: icon("rounds"), "aria-hidden": "true" },
+        h("span.inbox-number", {}, String(env.inbox.count)))),
     env.journal && h("button.icon-btn.jr-btn", { type: "button", title: t("journal.open"), "aria-label": t("journal.open"), html: icon("history"), onclick: env.journal }),
     h("a.icon-btn.gh", { href: REPO, ...out, title: t("brand.title"), "aria-label": t("brand.title"), html: icon("github") }),
     h("button.icon-btn.keys-btn", { type: "button", title: t("keys.button"), "aria-label": t("keys.label"), html: icon("keyboard"), onclick: env.help }),

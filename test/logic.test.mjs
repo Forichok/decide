@@ -327,6 +327,17 @@ test("a question answered none or later counts as answered and resolved, and kee
   assert.deepEqual(logic.progress(spec, answers), { resolved: 1, total: 3 });
 });
 
+test("filling an incomplete multi with recommendations never transfers another choice's condition", () => {
+  const { spec } = normalizeSpec({ questions: [choice("db", {
+    type: "multi", min: 2,
+    options: [{ id: "pg", label: "Postgres" }, { id: "sq", label: "SQLite", recommended: true }, { id: "file", label: "File", recommended: true }],
+  })] }, { specDir: tmpdir() });
+  const a = { ...logic.emptyAnswer(spec.questions[0]), selected: ["pg"], condition: "Back up the cluster" };
+  const out = logic.finalizeAnswers(spec, { db: a }, { fill: "recommend" });
+  assert.deepEqual(out.db, { selected: ["sq", "file"], flag: "delegate", auto: true });
+  assert.equal(a.condition, "Back up the cluster");
+});
+
 test("compact keeps condition with a pick, revisit with later, and the note of none", () => {
   const { spec } = normalizeSpec({ questions: [choice("s"), choice("n"), choice("l"), choice("x")] }, { specDir: tmpdir() });
   const [s, n, l, x] = spec.questions;
@@ -376,4 +387,19 @@ test("an answers file keeps the ready answers; the comparison does not count the
   const other = { name: "b", answers: { l: { selected: ["a"] } } };
   const cmp = compareAnswers(spec, [{ name: "a", answers }, other]);
   assert.equal(cmp.rows.find((r) => r.q.id === "l").disagree, false, "a parked question is not a competing pick");
+});
+
+test("the digest only credits recommendations actually used for unanswered questions", () => {
+  const { spec } = normalizeSpec({ questions: [
+    choice("choice"),
+    { id: "text", type: "text", title: "Name?" },
+    { id: "slider", type: "tradeoff", title: "Speed?", poles: ["Slow", "Fast"], recommendedAt: 0 },
+    { ...choice("other"), options: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }] },
+  ] }, { specDir: tmpdir() });
+  const answers = logic.finalizeAnswers(spec, {}, { fill: "recommend" });
+  const lines = logic.digest(spec, { answers }).split("\n");
+  assert.match(lines[0], /the recommendation.*Alpha/);
+  assert.match(lines[1], /up to the agent/);
+  assert.match(lines[2], /the recommendation.*0\/100/);
+  assert.match(lines[3], /up to the agent/);
 });

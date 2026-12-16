@@ -138,6 +138,8 @@ export function paintState(card, q, st, ctx, h, t) {
 // Options a rule or the agent took away: hidden when not picked, struck through when picked.
 export function paintRemoved(card, q, st, answers) {
   const gone = st.removed.get(q.id) ?? new Set();
+  const compare = card.querySelector(".option-compare");
+  if (compare) compare.hidden = q.options.filter(o => !gone.has(o.id)).length < 2;
   const picked = new Set(selectedOf(answers[q.id]));
   for (const el of card.querySelectorAll("[data-oid]")) {
     const out = gone.has(el.dataset.oid);

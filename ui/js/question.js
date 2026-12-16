@@ -4,6 +4,7 @@
 import { h, icon, $ } from "./dom.js";
 import { t } from "./i18n.js";
 import { md, mdInline } from "./md.js";
+import { compareButton } from "./compare-options.js";
 import { renderMedia } from "./media.js";
 import { renderInput, syncInput } from "./inputs.js";
 import { renderExtras, syncExtras } from "./extras.js";
@@ -36,30 +37,39 @@ export function renderQuestion(q, index, ctx) {
         badges(q),
         q.tldr && h("p.q-tldr.rich", { html: mdInline(q.tldr, g) }),
       ),
+      h("button.icon-btn.q-explain", {
+        type: "button", title: t("dlg.explainTitle"), "aria-label": t("dlg.explainTitle"),
+        "aria-controls": ctx.live ? `thread-${q.id}` : null, html: icon("help"),
+        // Keep a highlighted phrase until click can quote it.
+        onmousedown: (e) => { if (!window.getSelection()?.isCollapsed) e.preventDefault(); },
+        onclick: () => ctx.toggleFlag(q.id, "explain"),
+      }),
     ),
   );
   const quick = hasQuick(q) ? renderQuick(q, ctx) : null;
-  const body = h(
-    "div.q-body",
+  const compare = compareButton(q, ctx);
+  const content = h(
+    "div.q-content",
     {},
     q.why && h("p.q-why.rich", { html: mdInline(q.why, g) }),
-    q.more && renderMore(q, g),
+    (q.more || compare) && renderMore(q, g, compare),
     q.body && h("div.q-text.rich", { html: md(q.body, g) }),
     // A spot question draws its first picture itself, to mark it; a tune question frames its own mockup.
     renderMedia(q.type === "spot" ? { ...q, images: q.images.slice(1) } : q.type === "tune" ? { ...q, preview: null } : q, ctx, q.id),
     renderInput(q, ctx),
     quick?.state,
     quick?.panel,
-    renderThread(q, ctx),
     renderExtras(q, ctx),
   );
+  const body = h("div.q-body", {}, renderThread(q, ctx), content);
   card.append(body, renderActions(q, ctx, quick?.buttons));
   syncQuestion(card, q, ctx);
   return card;
 }
 
 // One button that opens the connected text; closed until asked for.
-function renderMore(q, g) {
+function renderMore(q, g, compare) {
+  if (!q.more) return h("div.q-tools", {}, compare);
   const text = h("div.q-more-text.rich", { id: `qm-${q.id}`, hidden: true, html: md(q.more, g) });
   const toggle = h("button.more-toggle", {
     type: "button",
@@ -72,7 +82,7 @@ function renderMore(q, g) {
       toggle.lastElementChild.textContent = t(text.hidden ? "q.more" : "q.less");
     },
   });
-  return h("div.q-more", {}, toggle, text);
+  return h("div.q-more", {}, h("div.q-tools", {}, toggle, compare), text);
 }
 
 function badges(q) {
@@ -128,7 +138,7 @@ function renderActions(q, ctx, quick) {
     h(
       "div.action-row",
       {},
-      renderFlag(q, ctx, "explain", "help", "E"),
+      renderFlag(q, ctx, "explain", "chat", "E"),
       note,
       other,
       more,
@@ -147,6 +157,11 @@ function renderActions(q, ctx, quick) {
   function expand(open) {
     panel.hidden = !open;
     more.setAttribute("aria-expanded", String(open));
+    if (open) {
+      const bottom = document.querySelector("#bar")?.getBoundingClientRect().top || innerHeight;
+      const rect = panel.getBoundingClientRect();
+      if (rect.bottom > bottom) window.scrollBy({ top: Math.min(rect.top - 8, rect.bottom - bottom + 12), behavior: "instant" });
+    }
   }
 }
 
@@ -174,6 +189,10 @@ export function syncQuestion(card, q, ctx) {
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", String(on));
   }
+  const explain = $(".q-explain", card);
+  const expanded = ctx.live ? ctx.ui.ask.has(q.id) : a.flag === "explain";
+  explain.setAttribute(ctx.live ? "aria-expanded" : "aria-pressed", String(expanded));
+  explain.classList.toggle("on", expanded || a.flag === "explain");
   const status = $(".action-status", card);
   status.textContent = a.flag === "delegate" ? t("act.delegated") : a.flag === "skip" ? t("act.skipped") : "";
   const recButton = $(".rec-act", card);

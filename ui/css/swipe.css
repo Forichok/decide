@@ -84,6 +84,9 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 }
 .sw-conf-num { min-width: 38px; text-align: right; font: 650 var(--step--1, 13px)/1 var(--mono); color: var(--tx-mut); }
 .sw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 8px); }
+.sw-history-trigger { gap: 7px; padding: 6px 10px; }
+.sw-history-trigger .i { display: block; }
+.sw-history-short { display: none; }
 .sw-meta .presence::before {
   content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
 }
@@ -113,10 +116,11 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   border-radius: 26px; background: var(--card-bg);
   -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur);
   border: 1px solid var(--card-edge); box-shadow: var(--card-shadow);
-  touch-action: pan-y; user-select: none; transform-origin: 50% 100%;
+  touch-action: pan-y pinch-zoom; user-select: none; transform-origin: 50% 100%;
 }
 .sw-card-body {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
   --pad: var(--space-5, 24px);
   display: flex; flex-direction: column; gap: var(--space-4, 16px); padding: var(--pad) var(--pad) var(--space-4, 18px);
 }
@@ -151,6 +155,10 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 .sw-left-n { margin-left: auto; }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .sw-q { margin: 0; font-size: var(--step-2, clamp(21px, 2.4vw, 26px)); line-height: 1.22; letter-spacing: -0.02em; font-weight: 680; }
+.sw-question-head { display: flex; align-items: flex-start; gap: 8px; }
+.sw-explain-btn { flex: none; margin-block: -2px; color: var(--tx-mut); }
+.sw-explain-btn .i { width: 20px; height: 20px; }
+.sw-explain-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-tx); }
 .sw-tldr { color: var(--tx-mut); font-size: var(--step-0, 15px); }
 .sw-tldr p { margin: 0; }
 .sw-body { font-size: var(--step-0, 15px); line-height: 1.6; user-select: text; }
@@ -216,6 +224,8 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 .sw-explain-q { font-size: var(--step--1, 13px); color: var(--tx-mut); margin-bottom: 6px; font-style: italic; }
 .sw-explain.wait { display: flex; align-items: center; gap: 10px; color: var(--tx-mut); }
 .sw-ask { display: grid; gap: var(--space-2, 8px); }
+.sw-ask-question { padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.sw-ask-send[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
 .sw-ask-input {
   width: 100%; resize: vertical; padding: var(--space-3, 12px) var(--space-4, 14px); border-radius: var(--r-md);
   border: 1px solid var(--line-strong); background: var(--solid); font: inherit; font-size: 16px;
@@ -231,6 +241,36 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 .sw-own:hover { color: var(--tx); background: var(--surface-2); }
 .sw-own .i { width: 15px; height: 15px; }
 .sw-own kbd { font-size: 12px; }
+
+.sw-edit-bar {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  padding: 8px 10px 8px 12px; border-radius: var(--r-md); background: var(--surface-2);
+}
+.sw-edit-copy { display: grid; gap: 2px; padding-block: 4px; font-size: var(--step--1, 13px); color: var(--tx-mut); }
+.sw-edit-copy strong { color: var(--tx); font-weight: 620; white-space: pre-wrap; user-select: text; }
+.sw-edit-cancel { flex: none; }
+.sw-card[data-edit] .sw-left-n { visibility: hidden; }
+.sw-card[data-edit="left"] .sw-side.left, .sw-card[data-edit="right"] .sw-side.right { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sw-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sw-history-head .modal-title { margin: 0; }
+.sw-history-list { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.sw-history-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-solid);
+  color: var(--tx); text-align: left; font: inherit; cursor: pointer;
+}
+.sw-history-row:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.sw-history-detail { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.sw-history-card { font-size: var(--step-0, 15px); font-weight: 650; }
+.sw-history-answer { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--tx-mut); font-size: var(--step--1, 13px); }
+.sw-history-edit { display: flex; align-items: center; flex: none; gap: 4px; color: var(--tx-mut); font-size: var(--step--1, 13px); }
+.sw-history-edit .i { display: block; width: 14px; height: 14px; }
+.sw-history-empty { margin: 0; color: var(--tx-mut); }
+
+@media (pointer: coarse), (max-width: 560px) {
+  .sw-explain-btn, .sw-history-head .icon-btn { width: 44px; height: 44px; margin-block: -6px; }
+  .sw-ask-send, .sw-edit-cancel { min-height: 44px; }
+}
 
 /* ---- the end of the deck: one card, one set of controls */
 .sw-end {
@@ -309,7 +349,10 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   }
   .sw-brief.open .sw-brief-body { display: block; }
   .sw-title { font-size: var(--step-1, 18px); }
-  .sw-meta { display: none; }
+  .sw-meta > :not(.sw-history-trigger), .sw-count { display: none; }
+  .sw-history-trigger { min-height: 40px; }
+  .sw-history-short { display: inline; }
+  .sw-ask-question .sw-ask-hint { display: none; }
   .sw-card { border-radius: 22px; }
   .sw-card-body { --pad: var(--space-4, 16px); padding: var(--pad) var(--pad) var(--space-3, 12px); gap: var(--space-3, 12px); }
   .sw-stack { padding-bottom: 22px; }
@@ -321,7 +364,7 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   .sw-side.right.rec .sw-side-key { margin-right: 0; }
   .sw-side.right .sw-side-rec { left: auto; right: 12px; }
   .sw-stop kbd { display: none; }
-  /* thumb keys: 48 px tall, the labels gone, the two answers wider than the rest */
+  /* thumb keys have room for a label as the viewport allows */
   .sw-keys { flex-wrap: nowrap; gap: 6px; width: 100%; }
   .sw-key { flex: 1 1 0; min-width: 44px; min-height: 52px; padding: 4px 2px; }
   .sw-key span { font-size: 12px; max-width: 100%; text-align: center; }
@@ -360,13 +403,14 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   .sw-key:not(.left, .right) kbd { display: none; }
   .sw-key:not(.left, .right) .sw-key-ic { display: grid; }
 }
-/* A phone under a thumb: the two answers are the tiles and the swipe itself, so the strip keeps the rest,
-   each with its name. A narrow window with a keyboard keeps all seven keys and drops the names. */
-@media (hover: none) and (max-width: 560px) {
-  .sw-key.left, .sw-key.right { display: none; }
-}
-@media (hover: hover) and (max-width: 560px) {
-  .sw-key span { display: none; }
+/* On a phone the card carries its choices, question and details. The strip carries the remaining actions. */
+@media (max-width: 560px) {
+  .sw-keys .sw-key:is(.left, .right, .fold, .down), .sw-card .sw-own, .sw-card .sw-facets-toggle kbd { display: none; }
+  .sw-keys .sw-key { flex-direction: row; gap: 6px; min-height: 48px; padding: 6px; }
+  .sw-keys .sw-key kbd { display: none; }
+  .sw-keys .sw-key .sw-key-ic { display: grid; flex: none; }
+  .sw-keys .sw-key .sw-key-ic .i { width: 16px; height: 16px; }
+  .sw-keys .sw-key span { display: inline; font-size: 13px; }
 }
 @media (max-width: 900px) {
   /* an answer tile on a phone: its key sits beside its name, not on a line of its own */
@@ -427,7 +471,6 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 .sw-card-body :is(kbd, .badge, .chip, .sw-side-key) { white-space: nowrap; overflow-wrap: normal; }
 
 @media (max-width: 900px) {
-  .sw-top { grid-template-columns: minmax(0, 1fr); }
   .sw-foot .sw-stop { min-height: 44px; }
   .sw-card :is(table.data, .md-table table) :is(th, td) { padding: 5px 4px; }
 }

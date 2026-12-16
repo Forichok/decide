@@ -63,6 +63,48 @@ test('whole-file neighbours share comments, ownership, coverage and digest', asy
   await page.locator('.cr-verdict .btn.primary').click();
   await expect.poll(async () => (await d.round(id)).result?.digest ?? '').toContain('Check the replacement.'); // the verdict is saved after the click
 });
+
+test('a draft from whole-file context reopens on its owning line after reload', async ({ page }) => {
+  const spec = { ...review, chapters: [
+    { id: 'first', title: 'First change', hunks: ['a.mjs:1-10'] },
+    { id: 'last', title: 'Second change', hunks: ['a.mjs'], skim: 'Read later.' },
+  ] };
+  const r = await d.must('POST', '/api/rounds', { project: d.project, mode: 'review', spec, open: false });
+  await page.goto(r.url.replace('/#', '/?lang=en#'));
+  const first = page.locator('#cr-ch-first .cr-hunk');
+  await first.getByRole('button', { name: 'Whole file', exact: true }).click();
+  await first.locator('tr.cr-line.add[data-key="new:49"] .t').click();
+  await first.locator('.cr-compose textarea').fill('Check the replacement.');
+
+  await page.reload();
+  const second = page.locator('#cr-ch-last .cr-hunk');
+  const note = second.locator('tr.cr-line.add[data-key="new:49"] + tr.cr-note');
+  await expect(note.locator('.cr-compose textarea')).toHaveValue('Check the replacement.');
+  await expect(note.locator('.cr-compose')).toBeInViewport();
+  await note.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(async () => (await d.round(r.id)).review.comments[0]?.line).toBe(49);
+});
+
+test('walking diff lines with the keyboard keeps the focused row above the verdict bar', async ({ page }) => {
+  await open(page);
+  const first = page.locator('.cr-hunk').first();
+  await first.getByRole('button', { name: 'Whole file', exact: true }).click();
+  await page.setViewportSize({ width: 375, height: 700 });
+  const current = first.locator('tr.cr-line.del[data-key="old:49"]');
+  const next = first.locator('tr.cr-line.add[data-key="new:49"]');
+  await current.evaluate(row => {
+    const footer = document.querySelector('.cr-bar').getBoundingClientRect();
+    scrollBy({ top: row.getBoundingClientRect().bottom - footer.top + 6, behavior: 'instant' });
+    row.focus({ preventScroll: true });
+  });
+  const barTop = () => page.locator('.cr-bar').evaluate(el => el.getBoundingClientRect().top);
+  expect(await next.evaluate(row => row.getBoundingClientRect().bottom)).toBeGreaterThan(await barTop());
+  await page.keyboard.press('ArrowDown');
+  await expect(next).toBeFocused();
+  const nextBottom = await next.evaluate(row => row.getBoundingClientRect().bottom);
+  expect(nextBottom).toBeLessThanOrEqual(await barTop());
+});
+
 test('intraline marks preserve row text and omit rewrites', async ({page}) => {
   await open(page);
   for (const [side, word] of [['old', 'cat'], ['new', 'dog']]) {
@@ -82,6 +124,7 @@ test('review inbox folds, overlays without resizing code, remembers and leaves q
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     const code = page.locator('.cr-view');
+    await expect(code).toBeVisible();
     const before = await code.boundingBox();
     expect(before.width).toBeGreaterThan(width - 500);
     await toggle.focus(); await page.keyboard.press('Enter');
@@ -195,7 +238,10 @@ test('coverage combines exact exposure before and after reloading a long change'
   await page.goto(r.url.replace('/#', '/?lang=en#'));
   async function visit(from, to) {
     const full = page.locator('.cr-full');
-    if (await full.textContent() !== 'Fold back') await full.click();
+    // Reload restores the full diff asynchronously. A click queued on the disabled
+    // loading button would fold it back the moment the fetch completed.
+    if (from === 0) await full.click();
+    await expect(full).toHaveText('Fold back');
     const rows = page.locator('#cr-ch-large tr.cr-line.add, #cr-ch-large tr.cr-line.del');
     await expect(rows).toHaveCount(160);
     for (let i = from; i <= to; i += 4) {

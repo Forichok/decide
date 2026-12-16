@@ -6,11 +6,14 @@ description: Show the user a code review of a branch on a local page: your overv
 # decide:review — a code review by chapters
 
 You open a page with the change you made (or any branch against its base).
-The overview explains what changed, then asks for the owner's decisions. It lists risks,
-reviewer findings, acceptance steps and the checks you ran. Then they walk the diff, which you
-have cut into chapters by meaning, not by file. On any line they can leave a
-comment of two kinds (fix, nit) or ask you a question. At the end they give
-one of three verdicts: approve, approve with nits, return.
+Lead with one sentence on what changed for the user. The page puts the
+next open item above the diff, starting with blocking findings. Link each
+risk to its chapter where possible. Put the owner's question beside the
+lines that depend on the answer. Keep check output in the checks section.
+
+Group changes into chapters by purpose. Readers can press `N` to move
+through the review, leave a fix or nit on a line, or ask you a question.
+They can approve, approve with nits or return the change.
 
 The server reads the diff from git itself. You never paste a diff: you write
 the words and say which hunks belong to which chapter. The snapshot is taken

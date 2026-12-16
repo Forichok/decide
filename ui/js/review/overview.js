@@ -2,7 +2,7 @@
 // agent's overview (why, risks that jump to their chapter, the checks as it ran them), the rail of
 // chapters on the left and the verdict bar at the bottom.
 
-import { h } from "../dom.js";
+import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
 import { coverageCounts } from "./coverage.js";
@@ -37,10 +37,8 @@ export function renderTitle(s) {
           counts(snap.stats), "; ", t("cr.followup.whole"), " ", counts(snap.wholeStats)),
       ] : [
         h("span.chip.static", {}, h("code", { title: snap.headRef }, /^[0-9a-f]{40}$/i.test(snap.headRef) ? short(snap.headRef) : snap.headRef || snap.branch || "HEAD"), " → ", h("code", {}, snap.baseRef)),
-        h("span.chip.static", {}, h("code", {}, `${short(snap.base)}..${short(snap.head)}`)),
         h("span.chip.static", {}, t("cr.files", snap.stats.files), " ", h("span.cr-add", {}, `+${snap.stats.added}`), " ", h("span.cr-del", {}, `−${snap.stats.removed}`)),
       ]),
-      clock(snap.at) && h("span.chip.static", {}, t("cr.snapshotAt", clock(snap.at))),
       snap.dirty && h("span.chip.static.warn", { title: t("cr.dirtyTitle") }, t("cr.dirty")),
       newer,
       presence,
@@ -60,10 +58,10 @@ export function renderTitle(s) {
 export function renderOverview(s) {
   const { spec, rv } = s;
   const number = (id) => spec.chapters.findIndex((c) => c.id === id) + 1;
-  const risks = collectRisks(spec, rv.chapters).map((r) => {
+  const risks = collectRisks(spec, rv.chapters).map((r, i) => {
     const n = number(r.chapter);
     const inner = [h(`span.badge.cr-${r.level}`, {}, t(`cr.risk.${r.level}`)), h("span.what", {}, h("span", { html: mdInline(r.what) }), r.why && h("span.why", { html: mdInline(r.why) })), n > 0 && h("span.go", {}, t("cr.goChapter", n))];
-    return h("li", {}, n > 0 ? h("button.cr-risk", { type: "button", onclick: () => Number.isInteger(r.place) ? s.goPlace(r.chapter, r.place) : s.go(`ch:${r.chapter}`) }, inner) : h("div.cr-risk", {}, inner), h(`p.cr-risk-check${r.checkedBy ? "" : ".warn"}`, {}, r.checkedBy ? t("cr.checkedBy", r.checkedBy) : t("cr.notChecked")));
+    return h("li", {}, n > 0 ? h("button.cr-risk", { type: "button", onclick: () => s.goRisk(r, i) }, inner) : h("div.cr-risk", {}, inner), h(`p.cr-risk-check${r.checkedBy ? "" : ".warn"}`, {}, r.checkedBy ? t("cr.checkedBy", r.checkedBy) : t("cr.notChecked")));
   });
   const checks = spec.checks.map((c) => {
     const st = checkState(c);
@@ -79,11 +77,11 @@ export function renderOverview(s) {
   const section = (key, title, body) => h(`section.cr-overview-section${key === "reviewers" ? ".cr-reviewers" : ""}`, { dataset: { section: key } }, h("h3.cr-sub", {}, title), body);
   const decisions = decisionsOf(s);
   const acceptance = spec.acceptance;
+  const summary = section("summary", t("cr.whatChanged"), h("div.cr-lead.cr-md", { html: md(spec.summary) }));
   const sections = [
     rv.snapshot?.previous && renderResolutions(s),
-    section("summary", t("cr.whatChanged"), h("div.cr-lead.cr-md", { html: md(spec.summary) })),
     decisions.length && section("decisions", t("cr.decisions"), decisions.map((d) => h("div.cr-overview-decision", {}, renderDecision(s, d), h("button.link-btn", { type: "button", onclick: () => s.goPlace(d.chapter, d.index) }, t("cr.goPlace"))))),
-    section("risks", t("cr.risks"), risks.length ? h("ul.cr-risks", {}, risks) : h("p.cr-none", {}, t("cr.noRisks"))),
+    risks.length > 0 && section("risks", t("cr.risks"), h("ul.cr-risks", {}, risks)),
     section("reviewers", t("cr.reviewers.title"), renderReviewers(s)),
     acceptance && section("acceptance", t("cr.acceptance"), [
       acceptance.changed && h("p", { html: mdInline(acceptance.changed) }),
@@ -93,18 +91,67 @@ export function renderOverview(s) {
       h("small.cr-hint", {}, t("cr.acceptance.note")),
     ]),
     section("checks", t("cr.checks"), [h("small.cr-hint", {}, t("cr.checksNote")), checks.length ? h("div.cr-checks-wrap", {}, h("table.cr-checks", {}, h("tbody", {}, checks))) : h("p.cr-none.warn", {}, t("cr.noChecks"))]),
-    h("p.cr-mechanical-account", {}, mechanicalLine(s)),
   ];
-  return h("section.cr-card.cr-overview.glass", { id: "cr-overview", tabindex: "-1", dataset: { stop: "overview" } },
-    h("div.cr-ch-head", {}, h("div.cr-ch-titles", {}, h("h2", {}, t("cr.overview"))), h("span.cr-said", {}, t("cr.said"))),
-    sections.filter(Boolean),
+  const details = h("div.cr-details", {},
+    rv.snapshot && h("div.cr-snapshot", {}, h("code", {}, `${short(rv.snapshot.base)}..${short(rv.snapshot.head)}`),
+      clock(rv.snapshot.at) && t("cr.snapshotAt", clock(rv.snapshot.at))),
+    !risks.length && h("p.cr-none", {}, t("cr.noRisks")),
     s.guided && h("p.cr-how", {}, t("cr.how", rv.chapters.reduce((n, c) => n + c.focus.length, 0))),
+    h("p.cr-mechanical-account", {}, mechanicalLine(s)),
     h("div.cr-tally", {},
       h("span", {}, h("b", {}, spec.chapters.length), " ", t("cr.tally.chapters", spec.chapters.length)),
       spec.mechanical.length > 0 && h("span", {}, h("b", {}, spec.mechanical.length), " ", t("cr.tally.mechanical", spec.mechanical.length)),
       h("span", {}, t("cr.tally.sorted"), " ", h("b", {}, t("cr.of", rv.sorted, rv.total)))),
-    h("p.cr-whole-note", {}, t("cr.wholeNote"), " ", h("button.link-btn", { type: "button", onclick: () => s.verdict("approve", true) }, t("cr.verdictLink"))),
+    h("p.cr-whole-note", {}, t("cr.wholeNote"), " ", h("button.link-btn", { type: "button", onclick: () => s.verdict(true) }, t("cr.verdictLink"))),
   );
+
+  // Keep the summary and code together. Each counter opens its own part of the report.
+  const panels = new Map();
+  const tabs = h("div.cr-report-nav", { role: "group", "aria-label": t("cr.overview") });
+  const panelsEl = h("div.cr-report");
+  let current = null;
+  const show = key => {
+    current = key;
+    for (const [id, { button, panel }] of panels) {
+      button.setAttribute("aria-expanded", String(key === id));
+      panel.hidden = key !== id;
+    }
+  };
+  const add = (key, panel, name, count, level = "") => {
+    const id = panel.id || `cr-panel-${key}`;
+    panel.setAttribute("id", id);
+    panel.hidden = true;
+    const button = h("button.cr-report-link", {
+      type: "button", "aria-expanded": "false", "aria-controls": id, dataset: { panel: key, level },
+      onclick: () => show(current === key ? null : key),
+    }, name, count != null && h("span", {}, count), iconEl("chevron"));
+    panels.set(key, { button, panel });
+    tabs.append(button);
+    panelsEl.append(panel);
+  };
+  const reviewers = rv.reviewers ?? {};
+  const passed = spec.checks.filter(c => checkState(c) === "ok").length;
+  const failed = spec.checks.some(c => checkState(c) === "failed");
+  const info = {
+    resolved: [t("cr.report.replies"), rv.resolved?.length],
+    decisions: [t("cr.report.decisions"), decisions.length],
+    risks: [t("cr.risks"), risks.length],
+    reviewers: [t("cr.report.reviewers"), reviewers.ran?.length ?? 0],
+    acceptance: [t("cr.report.steps")],
+    checks: [t("cr.checks"), spec.checks.length ? `${passed}/${spec.checks.length}` : "—",
+      failed ? "failed" : passed !== spec.checks.length || !passed ? "missing" : "ok"],
+  };
+  for (const panel of sections.filter(Boolean)) add(panel.dataset.section, panel, ...info[panel.dataset.section]);
+  add("details", details, t("cr.report.details"));
+  const overview = h("section.cr-overview", { id: "cr-overview", tabindex: "-1", dataset: { stop: "overview" } },
+    h("div.cr-ch-head", {}, summary, h("span.cr-said", {}, t("cr.said"))),
+    s.route?.preview, tabs, panelsEl,
+  );
+  overview.show = key => {
+    show(key);
+    return panels.get(key)?.panel;
+  };
+  return overview;
 }
 
 // The rail: overview, chapters, the folded groups, and how much of the diff the agent sorted.
@@ -169,34 +216,29 @@ export function renderRail(s) {
   };
 }
 
-// The bar: how far the reading went, what still stands in the way, and the three verdicts. The verdict
-// the state points to is the filled button; each thing in the way is its own short chip that leads to it,
-// so the line breaks between chips and never inside one.
+// One verdict opens confirmation, where all three choices are available.
 export function renderBar(s) {
   const pills = h("div.cr-pills", { "aria-hidden": "true" });
   const line = h("b");
+  const compact = h("span.cr-read-compact", { "aria-hidden": "true" });
   const stats = h("span.cr-stats");
-  const button = (v) => h("button.btn", { type: "button", dataset: { verdict: v }, onclick: () => s.verdict(v) }, t(`cr.v.${v}`));
-  const buttons = { return: button("return"), nits: button("nits"), approve: button("approve") };
+  const finish = h("button.btn.primary.cr-finish", { type: "button", "aria-haspopup": "dialog", onclick: () => s.verdict() });
   const el = h(
     "div.cr-bar.glass",
     { role: "region", "aria-label": t("cr.barLabel") },
     h("div.state", {}, pills, line, stats),
-    h("div.acts", {}, buttons.return, buttons.nits, buttons.approve),
+    h("div.acts", {}, s.route.next, finish),
   );
-  const toChecks = () => {
-    const checks = document.querySelector('.cr-overview [data-section="checks"]');
-    checks?.setAttribute("tabindex", "-1");
-    checks?.scrollIntoView({ behavior: "instant", block: "center" });
-    checks?.focus({ preventScroll: true });
-  };
+  const toChecks = () => s.goReport("checks");
   return {
-    el,
+    el, compact,
     paint() {
       const { spec, rv } = s;
       const read = (c) => Object.hasOwn(rv.read, c.id);
       pills.replaceChildren(...spec.chapters.map((c) => h(`i${read(c) ? ".done" : ""}`)));
-      line.textContent = t("cr.readOf", spec.chapters.filter(read).length, spec.chapters.length);
+      const count = spec.chapters.filter(read).length;
+      line.textContent = t("cr.readOf", count, spec.chapters.length);
+      compact.textContent = `${count}/${spec.chapters.length}`;
       const n = s.counts();
       const checks = s.checks();
       const blockers = blockingFindings(s);
@@ -212,12 +254,14 @@ export function renderBar(s) {
         waiting.length > 0 && stat("decisions", "warn", t("cr.bar.decisions", waiting.length), () => s.goPlace(waiting[0].chapter, waiting[0].index)),
         !checks.total && stat("nochecks", "warn", t("cr.checksNone"), toChecks),
         open.length > 0 && stat("findings", "low", t("cr.bar.findings", open.length), () => s.goReviewers(open[0].id)),
-        checks.missing > 0 && stat("missing", "low", t("cr.bar.missing", checks.missing), toChecks),
+        checks.missing > 0 && stat("missing", "low", t("cr.bar.missing", checks.missing), toChecks, t("cr.alert.missing", checks.missing)),
         said > 0 && stat("said", "low", t("cr.said.some", said), null,
           [n.fix && t("cr.n.fix", n.fix), n.question && t("cr.n.question", n.question), n.nit && t("cr.n.nit", n.nit)].filter(Boolean).join(", ")),
       ].filter(Boolean));
       const lead = s.suggested();
-      for (const [v, b] of Object.entries(buttons)) b.classList.toggle("primary", v === lead);
+      finish.dataset.verdict = lead;
+      finish.textContent = t(`cr.v.${lead}`) + "…";
+      s.route.paint();
     },
   };
 }
