@@ -95,6 +95,8 @@ export function evidenceViewer(task, evidence, range, save, remember) {
   let zoom = 1, expanded = "", marking = false, syncing = false;
   let marks = [], player;
   const view = h("div.va-compare");
+  // Measure the space available for layouts, even when the wipe is narrower.
+  const stage = h("div.va-stage", {}, view);
   const hint = h("p.va-meta", { hidden: true }, word("placeHint"));
   const controls = h("div.va-controls");
   function preservePosition(fn) {
@@ -146,7 +148,10 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     if (video) { video.muted = true; clips.push({ side, video, cue: asset.cue || 0 }); }
     const plane = planes[side] = h("div.va-plane", {}, img, video, layer);
     if (img) {
-      const sizeImage = () => plane.style.setProperty("--image-aspect", String(img.naturalWidth / img.naturalHeight));
+      const sizeImage = () => {
+        view.style.setProperty(`--${side}-aspect`, String(img.naturalWidth / img.naturalHeight));
+        view.style.setProperty(`--${side}-width`, img.naturalWidth + "px");
+      };
       img.addEventListener("load", () => { sizeImage(); autoLayout(); });
       if (img.naturalHeight) sizeImage();
     }
@@ -217,13 +222,13 @@ export function evidenceViewer(task, evidence, range, save, remember) {
   if (clips.length) player = playback(clips);
   const block = h("section.va-evidence", {}, h("div.va-evidence-head", {},
     h("h3", {}, evidence.label), task.evidence.length === 1 && h("span.va-meta", {}, captureLabel(evidence).slice(evidence.label.length))),
-    controls, info, hint, view, player?.el, list);
+    controls, info, hint, stage, player?.el, list);
   function update() {
     const activeWipe = wipe && kind === "image" && !expanded;
     view.classList.toggle("marking", marking);
     view.classList.toggle("editable", !readOnly && kind === "image");
     view.classList.toggle("wipe", activeWipe); view.classList.toggle("one", Boolean(expanded));
-    view.classList.toggle("fit", kind === "image" && !expanded && !activeWipe);
+    view.classList.toggle("fit", kind === "image");
     view.style.setProperty("--zoom", String(zoom));
     divider.hidden = !activeWipe;
     divider.disabled = marking;
@@ -269,7 +274,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
   // Side by side is for captures that stay readable at half the pane; a wider one opens under the wipe.
   function autoLayout() {
     if (chosen || !sameImages || kind !== "image" || expanded || marking) return;
-    const width = view.clientWidth;
+    const width = stage.clientWidth;
     // the capture's own CSS width ("390 × 844"), not its pixels: a phone shot taken at scale 2 is half as wide
     const css = Number(String(evidence.viewport || "").match(/(\d{3,5})\s*[×x]\s*\d{3,5}/)?.[1]) || 0;
     const natural = css || Math.max(...sides.map(side => planes[side].querySelector("img")?.naturalWidth || 0));
@@ -278,7 +283,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     if (next === wipe) return;
     wipe = next; update();
   }
-  if (sameImages && "ResizeObserver" in window) new ResizeObserver(autoLayout).observe(view);
+  if (sameImages && "ResizeObserver" in window) new ResizeObserver(autoLayout).observe(stage);
   update(); setMarks([]);
   function markImage() {
     if (readOnly || !has("image")) return;

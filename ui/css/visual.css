@@ -44,17 +44,33 @@ body.visual-mode .toc { display: none; }
 .va-zoom { font-size: 13px; }
 .va-zoom .set-choice-trigger { min-height: 36px; padding: 3px 8px; gap: 4px; background: var(--surface); }
 .va-zoom .set-options { min-width: 108px; }
-.va-compare { display: grid; position: relative; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; --cut: 50%; }
+.va-stage { min-width: 0; }
+.va-compare { --pane-height: clamp(290px, 100dvh - 368px, 840px); display: grid; position: relative; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; --cut: 50%; }
 .va-compare.one, .va-compare.wipe { grid-template-columns: minmax(0, 1fr); }
 .va-side, .va-recheck-frame { min-width: 0; margin: 0; }
 .va-side figcaption { display: flex; font-size: 13px; font-weight: 620; color: var(--tx-mut); height: 25px; }
 .va-side > .btn { margin-top: 6px; white-space: normal; }
-.va-scroll { --pane-height: clamp(290px, 100dvh - 368px, 840px); max-height: var(--pane-height); overflow: auto; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); scrollbar-width: thin; }
+.va-scroll { max-height: var(--pane-height); overflow: auto; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); scrollbar-width: thin; }
 .va-compare.editable img { cursor: crosshair; }
 .va-compare.marking .va-divider { pointer-events: none; opacity: 0; }
 .va-plane { position: relative; line-height: 0; }
 .va-plane img, .va-plane video { display: block; width: 100%; height: auto; }
-.va-compare.fit .va-plane { max-width: calc((var(--pane-height) - 2px) * var(--image-aspect) * var(--zoom)); margin-inline: auto; }
+/* Fit the entire capture inside the pane's border. User zoom scales that
+   fitted size. Keep the wipe handle over the screenshots even on wide screens. */
+.va-compare.fit {
+  --before-fit: min(var(--before-width), (var(--pane-height) - 2px) * var(--before-aspect));
+  --after-fit: min(var(--after-width), (var(--pane-height) - 2px) * var(--after-aspect));
+}
+.va-compare.fit:not(.wipe) [data-side=before] { --fit: var(--before-fit); }
+.va-compare.fit:not(.wipe) [data-side=after] { --fit: var(--after-fit); }
+.va-compare.fit .va-plane { max-width: calc(var(--fit) * var(--zoom)); margin-inline: auto; }
+.va-compare.fit.one .va-side { width: 100%; max-width: calc(var(--fit) * var(--zoom) + 2px); margin-inline: auto; }
+/* Full-page captures of the same viewport can have different heights. */
+.va-compare.fit.wipe {
+  --fit: min(var(--before-fit, var(--after-fit)), var(--after-fit, var(--before-fit)));
+  max-width: calc(var(--fit) * var(--zoom) + 2px);
+  margin-inline: auto;
+}
 .va-plane.drawing { cursor: crosshair; touch-action: none; user-select: none; }
 .va-plane.drawing:focus-visible { outline-offset: -3px; }
 .va-marks-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -62,6 +78,7 @@ body.visual-mode .toc { display: none; }
 .va-pin.area { min-width: 2px; min-height: 2px; border-radius: 2px; transform: none; border: 2px solid #bc2054; outline: 1px solid white; background: rgba(177,28,76,.17); color: #601333; text-shadow: 0 0 2px white; align-items: start; justify-items: start; }
 .va-compare.wipe > .va-side { grid-area: 1/1; }
 .va-compare.wipe [data-side=before] { z-index: 1; clip-path: inset(0 calc(100% - var(--cut)) 0 0); }
+.va-compare.wipe [data-side=after] { clip-path: inset(0 0 0 var(--cut)); }
 .va-compare.wipe [data-side=after] figcaption { justify-content: end; }
 
 .va-compare.wipe::after { content: ""; position: absolute; top: 25px; bottom: 0; left: var(--cut); width: 2px; background: white; box-shadow: 0 0 3px #111; pointer-events: none; z-index: 2; }
@@ -169,7 +186,7 @@ body.visual-mode .toc { display: none; }
   .va-format .btn { flex: auto; justify-content: center; }
   .va-picker .set-options { min-width: min(280px, 85vw); }
   .va-zoom .set-options { left: auto; right: 0; }
-  .va-scroll { --pane-height: clamp(280px, 100dvh - 410px, 580px); }
+  .va-compare { --pane-height: clamp(280px, 100dvh - 410px, 580px); }
   .va-spot { max-height: 30vh; }
   .va-gap, .va-verdict { padding: 12px; }
   .va-verdict .btn, .va-player .btn { white-space: normal; }

@@ -85,6 +85,93 @@ test("side by side shows both entire phone captures at the initial zoom", async 
   expect(enlarged.width / fitted.width).toBeCloseTo(1.5, 2);
 });
 
+test("Fit keeps the whole phone screenshot in view when flipping, wiping or returning from zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 630 });
+  await page.setContent("<h1>Today</h1><footer style='position:fixed;bottom:0'>End of list</footer>");
+  await page.screenshot({ path: join(daemon.project, "today.png"), scale: "css" });
+  const input = structuredClone(spec);
+  const capture = input.tasks[0].evidence[0];
+  capture.viewport = "360 × 630";
+  capture.before = capture.after = { image: "today.png" };
+  await page.setViewportSize({ width: 1154, height: 926 });
+  await open(page, input);
+
+  const button = name => page.getByRole("button", { name, exact: true });
+  const zoom = page.getByRole("combobox", { name: "Zoom" });
+  const images = page.locator(".va-side:visible img");
+  async function checkFit(count) {
+    await expect(zoom).toHaveText("Fit");
+    await expect(images).toHaveCount(count);
+    for (const image of await images.all()) {
+      await image.evaluate(img => img.decode());
+      const size = await image.evaluate(img => {
+        const pane = img.closest(".va-scroll");
+        const box = img.getBoundingClientRect();
+        const marks = pane.querySelector(".va-marks-layer").getBoundingClientRect();
+        return {
+          width: box.width, height: box.height, limit: pane.clientHeight, available: pane.clientWidth,
+          clipped: pane.scrollHeight > pane.clientHeight + 1 || pane.scrollWidth > pane.clientWidth + 1,
+          aligned: ["left", "top", "right", "bottom"].every(k => Math.abs(marks[k] - box[k]) < 1),
+        };
+      });
+      expect(size.height).toBeLessThanOrEqual(size.limit + 1);
+      expect(size.width).toBeCloseTo(Math.min(size.limit * 360 / 630, size.available, 360), 0);
+      expect(size.height / size.width).toBeCloseTo(630 / 360, 2);
+      expect(size.clipped).toBe(false);
+      expect(size.aligned).toBe(true);
+    }
+  }
+  await checkFit(2);
+  await button("After").click();
+  await checkFit(1);
+  await page.keyboard.press("b");
+  await checkFit(1);
+  await button("Wipe").click();
+  await checkFit(2);
+  const divider = page.getByRole("slider", { name: "Before and after divider" });
+  const shot = await images.first().boundingBox();
+  expect(Math.abs((await divider.boundingBox()).width - shot.width)).toBeLessThan(3);
+  await zoom.click();
+  await page.getByRole("option", { name: "200%", exact: true }).click();
+  expect((await images.first().boundingBox()).width / shot.width).toBeCloseTo(2, 2);
+  await images.first().evaluate(img => { img.closest(".va-scroll").scrollTop = 300; });
+  await zoom.click();
+  await page.getByRole("option", { name: "Fit", exact: true }).click();
+  await checkFit(2);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await checkFit(2);
+  await button("Before").click();
+  await checkFit(1);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await checkFit(1);
+  await button("Side by side").click();
+  await checkFit(2);
+});
+
+test("Wipe keeps the same width for the same page captured at different heights", async ({ page }) => {
+  const input = structuredClone(spec);
+  const capture = input.tasks[0].evidence[0];
+  capture.viewport = "360 × 630";
+  for (const [side, height] of [["before", 630], ["after", 840]]) {
+    await page.setViewportSize({ width: 360, height });
+    await page.setContent("<h1>Today</h1>");
+    await page.screenshot({ path: join(daemon.project, side + "-page.png"), scale: "css" });
+    capture[side] = { image: side + "-page.png" };
+  }
+  await page.setViewportSize({ width: 1154, height: 926 });
+  await open(page, input);
+  await page.getByRole("button", { name: "Wipe", exact: true }).click();
+  const images = page.locator(".va-compare.wipe img");
+  await expect(images).toHaveCount(2);
+  for (const image of await images.all()) await image.evaluate(img => img.decode());
+  const widths = () => images.evaluateAll(nodes => nodes.map(img => img.getBoundingClientRect().width));
+  const [before, after] = await widths();
+  expect(before).toBeCloseTo(after, 1);
+  await page.getByRole("combobox", { name: "Zoom" }).click();
+  await page.getByRole("option", { name: "200%", exact: true }).click();
+  for (const width of await widths()) expect(width).toBeCloseTo(after * 2, 1);
+});
+
 test("decide on one task, pin a problem on the selected capture and submit the decisions", async ({ page }) => {
   const input = structuredClone(spec);
   const evidence = input.tasks[0].evidence;
@@ -152,12 +239,14 @@ test("compare evidence, mark a region and a recording, and return the round", as
   const id = await open(page);
   await expect(page.getByRole("heading", { name: "Save email preferences" })).toBeVisible();
   await page.getByRole("combobox", { name: "Zoom", exact: true }).click();
-  await page.getByRole("option", { name: "200%", exact: true }).click();
+  // At 200% this image can fit the whole wipe pane when the round list is hidden.
+  await page.getByRole("option", { name: "300%", exact: true }).click();
   const viewport = page.locator('[data-side="after"] .va-scroll').first();
   const center = el => [(el.scrollLeft + el.clientWidth / 2) / el.scrollWidth, (el.scrollTop + el.clientHeight / 2) / el.scrollHeight];
   await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth * .24; el.scrollTop = el.scrollHeight * .17; });
   const focus = await viewport.evaluate(center);
   await page.getByRole("button", { name: "Wipe", exact: true }).click();
+  await expect.poll(() => viewport.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
   const wiped = await viewport.evaluate(center);
   expect(wiped[0]).toBeCloseTo(focus[0], 2);
   expect(wiped[1]).toBeCloseTo(focus[1], 2);
@@ -416,7 +505,10 @@ test("a reload restores the draft on its original capture and keeps the verdict 
   await expect(page.locator("#va-note")).toHaveValue("Overall note");
 });
 
-// Hold the server response until a second user action has taken place.
+// These two tests use page.route to hold a response. WebKit otherwise
+// allows the service worker to take the request before the test sees it.
+const delayedSaveTest = test.extend({ serviceWorkers: "block" });
+
 async function holdSave(page) {
   let release, started;
   const wait = new Promise(resolve => { release = resolve; });
@@ -430,7 +522,7 @@ async function holdSave(page) {
   return { release, pending };
 }
 
-test("a visual condition stays read-only while the save is pending", async ({ page }) => {
+delayedSaveTest("a visual condition stays read-only while the save is pending", async ({ page }) => {
   await open(page);
   const { release, pending } = await holdSave(page);
   await page.getByRole("button", { name: "Yes, but…", exact: true }).click();
@@ -446,7 +538,7 @@ test("a visual condition stays read-only while the save is pending", async ({ pa
   await expect(page.locator(".va-task:visible")).toContainText("Beta");
 });
 
-test("a late save of a pin cannot erase the next pin draft", async ({ page }) => {
+delayedSaveTest("a late save of a pin cannot erase the next pin draft", async ({ page }) => {
   const id = await open(page);
   const { release, pending } = await holdSave(page);
   const pin = async text => {

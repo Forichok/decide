@@ -91,7 +91,7 @@ export function saveDraft(id, draft) {
 }
 
 // One question at a time (see store.js): each resolves {seq} once the server has the event on disk.
-const post = (path, body) => fetch(path, { method: "POST", headers: WRITE, body: JSON.stringify(body) }).then(json);
+const post = (path, body, options) => fetch(path, { method: "POST", headers: WRITE, body: JSON.stringify(body), ...options }).then(json);
 export const postAnswer = (id, qid, answer) => post(`/api/rounds/${id}/answer`, { qid, answer });
 export const postNote = (id, qid, text) => post(`/api/rounds/${id}/note`, { qid, text });
 export const postFlag = (id, qid, flag, extra = {}) => post(`/api/rounds/${id}/flag`, { qid, flag, ...extra });
@@ -230,7 +230,8 @@ export const reviewFile = (id, path, side) => {
   if (home) headers["x-decide-home-files"] = home;
   return fetch(`/api/rounds/${id}/file?${new URLSearchParams({ path, side })}`, { headers, cache: "no-store" }).then(json);
 };
-export const visualAction = (id, body) => post(`/api/rounds/${id}/visual`, body);
+// Let a manual check finish if the reader reloads immediately after clicking it.
+export const visualAction = (id, body) => post(`/api/rounds/${id}/visual`, body, { keepalive: body.op === "check" || body.op === "gap" });
 export const reviewComment = (id, body) => post(`/api/rounds/${id}/comment`, body);
 export const reviewUncomment = (id, comment) => post(`/api/rounds/${id}/uncomment`, { id: comment });
 export const reviewRead = (id, chapter, read) => post(`/api/rounds/${id}/read`, { chapter, read });
