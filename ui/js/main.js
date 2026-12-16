@@ -356,7 +356,8 @@ function syncRail() {
   rail.set(app.inbox, app.round?.id ?? app.done?.id ?? null);
   // The header's "Rounds · n" button, where the rail is a drawer.
   for (const b of $$(".inbox-btn")) {
-    b.textContent = t("inbox.button", app.inbox.length);
+    $(".inbox-label", b).textContent = t("inbox.button", app.inbox.length);
+    $(".inbox-number", b).textContent = String(app.inbox.length);
     b.hidden = app.inbox.length < 2;
   }
 }
@@ -446,6 +447,7 @@ function review() {
   if (app.view !== "round" || app.sending) return;
   // A swipe deck and a code review have their own way to end.
   if (app.round.finish) return app.round.finish();
+  if (app.round.focusPendingEdit?.()) return;
   // An answer marked "check" must be kept or answered again before the round can go.
   const unchecked = app.round.toCheck?.() || [];
   if (unchecked.length) {

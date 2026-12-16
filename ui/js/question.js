@@ -157,6 +157,11 @@ function renderActions(q, ctx, quick) {
   function expand(open) {
     panel.hidden = !open;
     more.setAttribute("aria-expanded", String(open));
+    if (open) {
+      const bottom = document.querySelector("#bar")?.getBoundingClientRect().top || innerHeight;
+      const rect = panel.getBoundingClientRect();
+      if (rect.bottom > bottom) window.scrollBy({ top: Math.min(rect.top - 8, rect.bottom - bottom + 12), behavior: "instant" });
+    }
   }
 }
 

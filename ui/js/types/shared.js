@@ -33,4 +33,12 @@ export const checkChoice = (many) => (q, raw, { ids, warn }) => {
   const selected = raw.selected.filter((id) => ids.has(id));
   return { selected: many ? selected : selected.slice(0, 1) };
 };
-export const recommendChoice = (many) => (q, a, rec) => (rec.length ? { ...a, selected: many ? rec : rec.slice(0, 1), other: "" } : a);
+// Conditions belong to an exact set of choices, including the user's own option.
+export const choiceKey = a => JSON.stringify([[...a.selected].sort(), a.other.trim()]);
+
+export const recommendChoice = (many) => (q, a, rec) => {
+  if (!rec.length) return a;
+  const next = { ...a, selected: many ? rec : rec.slice(0, 1), other: "" };
+  if (a.condition && choiceKey(next) !== choiceKey(a)) delete next.condition;
+  return next;
+};

@@ -6,6 +6,7 @@
 import { h, icon, $ } from "./dom.js";
 import { t } from "./i18n.js";
 import { isReadyFlag } from "./logic.js";
+import { choiceKey } from "./types/shared.js";
 
 const MODES = ["yes", "none", "later"];
 const CHOICE = new Set(["single", "multi", "confirm"]);
@@ -21,7 +22,68 @@ const SPEC = {
 
 const picked = (a) => a.selected.length > 0 || a.other.trim().length > 0;
 
+// A draft is private to this tab until Save. Keep an earlier choice's condition
+// here too, so comparing another option and coming back restores the original.
+export function quickEdits(roundId) {
+  const key = "decide.quick." + roundId;
+  const unpack = rows => new Map((rows || []).map(([id, entries]) => [id, new Map(entries)]));
+  const pack = map => [...map].map(([id, entries]) => [id, [...entries]]);
+  let drafts = new Map(), conditions = new Map();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || "{}");
+    drafts = unpack(saved.drafts);
+    conditions = unpack(saved.conditions);
+  } catch {}
+  function persist() {
+    try {
+      if (!drafts.size && !conditions.size) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify({ drafts: pack(drafts), conditions: pack(conditions) }));
+    } catch {}
+  }
+  return {
+    // Later and None apply to the question. Each selection has its own Yes, but… field.
+    get(id, bound) {
+      const fields = drafts.get(id);
+      return fields?.get("") || fields?.get(bound);
+    },
+    set(id, mode, bound, text) {
+      const fields = drafts.get(id) || new Map();
+      const slot = mode === "yes" ? bound : "";
+      if (text !== null) fields.set(slot, { mode, text });
+      else if (!fields.delete(slot)) return;
+      if (fields.size) drafts.set(id, fields);
+      else drafts.delete(id);
+      persist();
+    },
+    switchPick(id, previous, next) {
+      const from = choiceKey(previous), to = choiceKey(next);
+      if (from === to) return previous.condition;
+      const saved = conditions.get(id) || new Map();
+      if (previous.condition) saved.set(from, previous.condition);
+      else saved.delete(from);
+      const restored = saved.get(to);
+      saved.delete(to);
+      if (saved.size) conditions.set(id, saved);
+      else conditions.delete(id);
+      if (previous.condition || restored) persist();
+      return restored || "";
+    },
+    forget(id) {
+      conditions.delete(id);
+      drafts.delete(id);
+      persist();
+    },
+    clear() {
+      drafts.clear();
+      conditions.clear();
+      persist();
+    },
+  };
+}
+
 export function renderQuick(q, ctx) {
+  const edits = ctx.ui.quick;
+  let bound = choiceKey(ctx.answers[q.id]);
   const panel = h("div.quick-panel", { hidden: true, dataset: { qid: q.id } });
   const state = h("button.quick-state.editable", { type: "button", hidden: true, onclick: () => {
     const { flag } = ctx.answers[q.id];
@@ -33,9 +95,17 @@ export function renderQuick(q, ctx) {
   const undo = h("button.chip.ghost.quick-undo", { type: "button", onclick: () => clear() }, t("quick.undo"));
   const close = h("button.icon-btn.sm", { type: "button", "aria-label": t("quick.cancel"), html: icon("x"), onclick: () => show(null) });
   panel.append(hint, h("div.quick-row", {}, input, save, undo, close));
+  input.addEventListener("input", () => {
+    const mode = panel.dataset.mode;
+    const dirty = input.value !== initial(mode);
+    panel.toggleAttribute("data-dirty", dirty);
+    edits.set(q.id, mode, bound, dirty ? input.value : null);
+  });
   input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
+      e.stopPropagation();
       submit();
     } else if (e.key === "Escape") {
       e.stopPropagation();
@@ -57,22 +127,34 @@ export function renderQuick(q, ctx) {
     );
   }
 
-  function show(mode) {
+  function initial(mode) {
+    const a = ctx.answers[q.id];
+    return mode === "none" && a.flag !== "none" ? "" : a[SPEC[mode].field] || "";
+  }
+
+  function show(mode, draft) {
+    if (mode && !draft && panel.hasAttribute("data-dirty") && !panel.hidden) {
+      if (mode !== panel.dataset.mode) ctx.toast(t("quick.unfinished"));
+      input.focus();
+      return;
+    }
     const a = ctx.answers[q.id];
     if (mode === "yes" && !picked(a)) {
       ctx.toast(t("quick.pickFirst"));
       ctx.shake(q.id);
       return;
     }
+    if (!mode) edits.set(q.id, panel.dataset.mode, bound, null);
+    panel.toggleAttribute("data-dirty", Boolean(draft));
     if (!mode) delete panel.dataset.mode;
     else panel.dataset.mode = mode;
     if (mode) {
       const s = SPEC[mode];
-      input.value = mode === "none" && a.flag !== "none" ? "" : a[s.field] || "";
+      input.value = draft?.text ?? initial(mode);
       input.setAttribute("aria-label", t(s.hint));
       input.placeholder = t(s.hint);
       hint.textContent = "";
-      requestAnimationFrame(() => input.focus());
+      if (!draft) requestAnimationFrame(() => input.focus());
     }
     paint();
   }
@@ -103,6 +185,13 @@ export function renderQuick(q, ctx) {
 
   function paint() {
     const a = ctx.answers[q.id];
+    const now = choiceKey(a);
+    if (bound !== now) {
+      bound = now;
+      if (panel.dataset.mode === "yes") delete panel.dataset.mode;
+      const draft = edits.get(q.id, bound);
+      if (draft?.mode === "yes") return show("yes", draft);
+    }
     const mode = panel.dataset.mode || "";
     panel.hidden = !mode;
     for (const b of buttons.querySelectorAll(".quick-btn")) {
@@ -120,6 +209,8 @@ export function renderQuick(q, ctx) {
   }
 
   panel._paint = paint;
+  const draft = edits.get(q.id, bound);
+  if (MODES.includes(draft?.mode)) show(draft.mode, draft);
   return { buttons, panel, state };
 }
 

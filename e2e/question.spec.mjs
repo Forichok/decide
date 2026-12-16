@@ -296,3 +296,167 @@ test("comparison opens the latest options after a patch while writing a question
   await expect(c.locator(".q-title")).toHaveText("Production database?");
   await expect(c.locator(".ask-input")).toHaveValue("What about backups?");
 });
+
+test("a condition stays with the choice it describes when comparing, switching back and picking another", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await opt(page, "db", "pg").click();
+  await openMoreActions(c);
+  await c.locator('[data-quick="yes"]').click();
+  await c.locator(".quick-input").fill("Back up the Postgres cluster");
+  await c.locator(".quick-save").click();
+  await c.locator(".option-compare").click();
+  await page.getByRole("button", { name: /Choose.*SQLite/ }).click();
+  await expect(opt(page, "db", "sqlite")).toHaveAttribute("aria-checked", "true");
+  await expect(c.locator(".quick-state")).toBeHidden({ timeout: 1200 });
+  await expect(page.locator(".bar-save")).toHaveAttribute("data-status", "saved");
+  await page.reload();
+  await expect(opt(page, "db", "sqlite")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("r");
+  await expect(c.locator(".quick-state")).toContainText("Postgres cluster", { timeout: 1500 });
+  await opt(page, "db", "sqlite").click();
+  await page.locator(".bar-done").click();
+  await expect(page.locator("#overlay")).not.toContainText("Postgres cluster");
+  await page.locator("#overlay .btn.primary").click();
+  await expect(page.locator(".done-view")).toBeVisible();
+  expect((await d.round(id)).result.answers.db).toEqual({ selected: ["sqlite"] });
+});
+
+test("Done brings an unfinished condition back before it can send an old answer", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await opt(page, "db", "pg").click();
+  await openMoreActions(c);
+  await c.locator('[data-quick="yes"]').click();
+  const field = c.locator(".quick-input");
+  await field.fill("Only in staging");
+  await field.press("Enter");
+  await c.locator(".quick-state").click();
+  await field.fill("After migration");
+  await c.locator(".quick-state").click();
+  await expect(field).toHaveValue("After migration", { timeout: 1000 });
+  await page.locator(".bar-done").click();
+  await expect(field).toBeFocused({ timeout: 1200 });
+  await expect(page.locator("#overlay .review")).toHaveCount(0);
+  await page.reload();
+  await expect(field).toBeVisible({ timeout: 1500 });
+  await expect(field).toHaveValue("After migration");
+  await field.press("Enter");
+  await page.reload();
+  await expect(field).toBeHidden();
+  await expect(c.locator(".quick-state")).toContainText("After migration");
+  await page.locator(".bar-done").click();
+  await expect(page.locator("#overlay")).toContainText("After migration");
+});
+
+test("a deferred decision draft survives changing rounds and can be discarded", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await openMoreActions(c);
+  await c.locator('[data-quick="later"]').click();
+  const field = c.locator(".quick-input");
+  await field.fill("After deployment");
+  await openRound(page, d, await d.open(rich()));
+  await expect(field).toBeHidden();
+  await openRound(page, d, id);
+  await expect(field).toHaveValue("After deployment", { timeout: 1200 });
+  await field.press("Escape");
+  await page.reload();
+  await expect(c).toBeVisible();
+  await expect(field).toBeHidden();
+  await page.locator(".bar-done").click();
+  await expect(page.locator("#overlay .review")).toBeVisible();
+});
+
+test("the diagram in a question renders and opens at full size in a sandboxed frame", async ({ page }) => {
+  const input = rich();
+  input.questions[0].mermaid = "flowchart LR\n  A[Collect] --> B[Save]";
+  const id = await d.open(input);
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  const frame = c.locator("iframe.diagram-frame");
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(c.locator(".diagram-hit")).toBeVisible({ timeout: 5000 });
+  await c.locator(".diagram-hit").click();
+  await expect(page.locator("#lightbox img").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#lightbox")).toBeHidden();
+});
+
+test("on a phone More brings its actions above the fixed answer bar", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 690 });
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await c.locator(".action-more").evaluate(b => {
+    const bottom = document.querySelector("#bar").getBoundingClientRect().top;
+    window.scrollBy({top: b.getBoundingClientRect().bottom - bottom + 12, behavior: "instant"});
+  });
+  await openMoreActions(c);
+  const fits = () => c.locator(".action-panel").evaluate(p => {
+    const b = p.getBoundingClientRect();
+    return b.top >= 0 && b.bottom <= document.querySelector("#bar").getBoundingClientRect().top;
+  });
+  await expect.poll(fits, { timeout: 1500 }).toBe(true);
+});
+
+test("two unfinished conditions stay separate while comparing options", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  const input = c.locator(".quick-input");
+  for (const [option, text] of [["pg", "After the migration"], ["sqlite", "Only on this device"]]) {
+    await opt(page, "db", option).click();
+    if (await c.locator('.action-more[aria-expanded="false"]').count()) await openMoreActions(c);
+    await c.locator('[data-quick="yes"]').click();
+    await expect(input).toHaveValue("");
+    await input.fill(text);
+  }
+  await opt(page, "db", "pg").click();
+  await expect(input).toBeVisible({ timeout: 1500 });
+  await expect(input).toHaveValue("After the migration");
+  await input.press("Escape");
+  await opt(page, "db", "sqlite").click();
+  await expect(input).toHaveValue("Only on this device");
+  await input.press("Enter");
+  await opt(page, "db", "pg").click();
+  await expect(input).toBeHidden();
+  await expect(c.locator(".quick-state")).toBeHidden();
+});
+
+test("review, receipt and agent agree when only some questions have recommendations", async ({ page }) => {
+  const id = await d.open(spec());
+  await page.goto(d.url(id).replace("/#", "/?lang=ru#"));
+  await page.locator(".bar-done").click();
+  const review = page.locator("#overlay .review");
+  await expect(review.locator(".rv-fill")).toContainText("Доверить агенту", { timeout: 1500 });
+  await expect(review.locator(".rv-a").first()).toContainText("Postgres");
+  await expect(review.locator(".rv-a").last()).toContainText("решит агент");
+  await review.locator('[value="skip"]').check();
+  await expect(review.locator(".rv-a").last()).toContainText("без ответа");
+  await review.locator('[value="recommend"]').check();
+  await review.locator(".btn.primary").click();
+  await expect(page.locator(".sum-a").last()).toHaveText("Решает агент");
+  await expect(page.locator(".sum-a").first()).toContainText("Postgres");
+  expect((await d.round(id)).result.digest).toMatch(/\[name\].*up to the agent/);
+});
+
+test("the send shortcut stays visible beside the buttons on a scrolled confirmation", async ({ page }) => {
+  const id = await d.open(spec());
+  await page.setViewportSize({ width: 1154, height: 480 });
+  await page.goto(d.url(id).replace("/#", "/?lang=ru#"));
+  await page.locator(".bar-done").click();
+  const dialog = page.locator("#overlay .modal");
+  await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(() => dialog.locator(".modal-hint").evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.right - 10, rect.top + rect.height / 2));
+  }), { timeout: 1500 }).toBe(true);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expect(dialog.locator(".modal-hint")).toBeHidden();
+  await expect(dialog.locator(".btn.primary")).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

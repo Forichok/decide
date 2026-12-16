@@ -230,8 +230,8 @@ export const reviewFile = (id, path, side) => {
   if (home) headers["x-decide-home-files"] = home;
   return fetch(`/api/rounds/${id}/file?${new URLSearchParams({ path, side })}`, { headers, cache: "no-store" }).then(json);
 };
-// Let a manual check finish if the reader reloads immediately after clicking it.
-export const visualAction = (id, body) => post(`/api/rounds/${id}/visual`, body, { keepalive: body.op === "check" || body.op === "gap" });
+// Keep small decisions in flight across an immediate reload.
+export const visualAction = (id, body) => post(`/api/rounds/${id}/visual`, body, { keepalive: ["check", "gap", "decision"].includes(body.op) });
 export const reviewComment = (id, body) => post(`/api/rounds/${id}/comment`, body);
 export const reviewUncomment = (id, comment) => post(`/api/rounds/${id}/uncomment`, { id: comment });
 export const reviewRead = (id, chapter, read) => post(`/api/rounds/${id}/read`, { chapter, read });

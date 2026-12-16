@@ -145,10 +145,15 @@ export function mountVisual(round, env) {
       if (choice === "accept" || choice === "reject") return record(same ? null : choice);
       const prompt = t(choice === "conditional" ? "quick.yesHint" : "quick.laterHint");
       const field = h("textarea.note", { rows: 3, maxlength: 4000, id: "va-condition", "data-autofocus": true });
-      field.value = same ? current().note : "";
+      const owner = {};
+      const original = same ? current().note : "";
+      field.value = draft?.task === task.id && draft.choice === choice ? draft.text : original;
       const submit = h("button.btn.primary", { type: "submit" }, t("quick.save"));
       const sync = () => { submit.disabled = !field.value.trim(); };
-      field.oninput = sync;
+      field.oninput = () => {
+        sync();
+        remember(field.value !== original ? { task: task.id, choice, text: field.value } : null, owner);
+      };
       field.onkeydown = e => {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing) {
           e.preventDefault(); e.stopPropagation(); submit.click();
@@ -159,12 +164,16 @@ export function mountVisual(round, env) {
       const form = h("form.va-compose", { onsubmit: e => { e.preventDefault(); if (!submit.disabled) commit(choice); } },
         h("h2.modal-title", {}, t(decisionLabels[choice])), h("label.va-label", { for: "va-condition" }, prompt), field,
         h("div.modal-actions", {}, clear, button("cancel", () => close()), submit));
-      const close = openModal(form);
+      if (field.value !== original) field.oninput();
+      const close = openModal(form, { onClose() { if (!field.readOnly) remember(null, owner); } });
       async function commit(value) {
         if (field.readOnly) return;
         field.readOnly = submit.disabled = true;
         if (clear) clear.disabled = true;
-        if (await record(value, field.value.trim())) { if (form.isConnected) close(); }
+        if (await record(value, field.value.trim())) {
+          remember(null, owner);
+          if (form.isConnected) close();
+        }
         else { field.readOnly = false; sync(); if (clear) clear.disabled = false; }
       }
     }
@@ -364,9 +373,15 @@ export function mountVisual(round, env) {
     const saved = Number(sessionStorage.getItem(placeKey) ?? first);
     if (Number.isInteger(saved) && saved >= first && saved < end) start = saved;
   } catch {}
-  const restore = spec.tasks.findIndex(task => task.id === draft?.task && task.evidence.some(e => e.id === draft.evidence));
+  const editing = ["conditional", "later"].includes(draft?.choice) && typeof draft.text === "string";
+  const restore = spec.tasks.findIndex(task => task.id === draft?.task && (editing || task.evidence.some(e => e.id === draft.evidence)));
   show(restore >= 0 ? restore : start, false);
-  if (restore >= 0) viewers[restore].current()?.restore(draft);
+  if (restore >= 0 && editing) {
+    // A save can reach the server just as the browser leaves the previous page.
+    const saved = state.taskDecisions?.[draft.task];
+    if (saved?.choice === draft.choice && saved.note === draft.text.trim()) remember(null, undefined);
+    else bar.querySelector(`[data-choice="${draft.choice}"]`)?.click();
+  } else if (restore >= 0) viewers[restore].current()?.restore(draft);
   draft = null;
   function keydown(e) {
     if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || modalOpen() || !verdict.hidden ||

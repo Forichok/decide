@@ -41,7 +41,7 @@ export function mountReview(round, env) {
     listening: round.listening !== false,
     seq: round.seq || 0,
     loaded: new Map(), // piece id → {piece, el, group}: the pieces on screen
-    draft: null, // the open box: {hunk, group, line?, side?, kind, text, edit?}
+    draft: null, // the open box: {hunk, view?, line?, side?, kind, text, edit?}
     box: null, // its element
     note: "", // the words that go with the verdict
     current: "overview",
@@ -102,7 +102,9 @@ export function mountReview(round, env) {
   };
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEY) || "{}");
-    if (kept.draft?.hunk && (kept.draft.text || "").trim()) s.draft = kept.draft;
+    if (kept.draft?.hunk && (kept.draft.text || "").trim()) {
+      s.draft = { ...kept.draft, view: kept.draft.hunk };
+    }
     if (typeof kept.note === "string") s.note = kept.note;
   } catch {}
   holdReload("view", () => Boolean((s.draft?.text || "").trim() || s.note.trim()));
@@ -151,6 +153,11 @@ export function mountReview(round, env) {
   const rail = renderRail(s);
   s.route = renderRoute(s);
   const bar = renderBar(s);
+  s.reveal = (el) => {
+    const bounds = el.getBoundingClientRect();
+    if (bounds.bottom <= bar.el.getBoundingClientRect().top && bounds.top >= 0) return;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+  };
   const chapters = createChapters(s);
   const chapterButton = h("button.chip.cr-chapters-button", {
     type: "button", "aria-label": t("cr.rail"), "aria-expanded": "false", "aria-controls": "cr-chapters-menu",
@@ -164,7 +171,14 @@ export function mountReview(round, env) {
   chapterButton.addEventListener("click", () => {
     chapterMenu.hidden = !chapterMenu.hidden;
     chapterButton.setAttribute("aria-expanded", String(!chapterMenu.hidden));
-    if (!chapterMenu.hidden) rail.el.querySelector("button")?.focus();
+    if (!chapterMenu.hidden) rail.el.querySelector("button")?.focus({ preventScroll: true });
+  });
+  chapterNav.addEventListener("mousedown", (e) => {
+    const button = e.target.closest("button");
+    if (!button || e.button !== 0) return;
+    // Safari moves focus to the page on button presses, which closes the picker before click.
+    e.preventDefault();
+    button.focus({ preventScroll: true });
   });
   chapterMenu.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -413,13 +427,11 @@ export function mountReview(round, env) {
       return s.box?.focusText();
     }
     if (s.draft) closeBox();
-    s.draft = { text: "", ...d, group: s.loaded.get(d.view || d.hunk)?.group || "" };
+    s.draft = { text: "", ...d };
     s.box = composer(s);
     chapters.paintPiece(d.hunk);
     s.box.focusText();
-    // A row near the sticky bar can leave the entire editor below the fold.
-    const box = s.box.getBoundingClientRect();
-    if (box.bottom > bar.el.getBoundingClientRect().top || box.top < 0) s.box.scrollIntoView({ block: "center", behavior: "instant" });
+    s.reveal(s.box);
   };
   s.send = async () => {
     const d = s.draft;
@@ -626,10 +638,12 @@ export function mountReview(round, env) {
     );
   }
 
-  // A box that came back with the page: its group is opened so that it is on screen again.
+  // Whole-file context resets on reload, so put the draft under the line in its owning hunk.
   if (s.draft) {
-    s.box = composer(s);
-    if (s.draft.group) chapters.show(s.draft.group).then(() => s.box?.scrollIntoView({ block: "center" }));
+    const { hunk } = s.draft;
+    const box = composer(s);
+    s.box = box;
+    chapters.piece(hunk, ownerOf(s, hunk), { unfold: false }).then(() => s.reveal(box));
   }
   const coverage = trackCoverage(s, failed);
   s.paint();

@@ -380,7 +380,9 @@ export function renderPiece(s, piece, { folded = false } = {}) {
     const to = { ArrowDown: all[all.indexOf(row) + 1], ArrowUp: all[all.indexOf(row) - 1], Home: all[0], End: all.at(-1) }[e.key];
     if (!(e.key in { ArrowDown: 1, ArrowUp: 1, Home: 1, End: 1 })) return;
     e.preventDefault();
-    to?.focus();
+    if (!to) return;
+    to.focus({ preventScroll: true });
+    s.reveal(to);
   });
 
   s.exposure ??= createExposure(s.id);

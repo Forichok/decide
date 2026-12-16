@@ -55,6 +55,11 @@ function picker(rounds, go, current) {
       ? hits.map((r) => h("li", {}, h("button.map-round", { type: "button", "aria-current": String(r.round === current), "data-round": r.round, onclick: () => go(r.round) }, r.title || r.round)))
       : [h("li.jr-empty", {}, t("map.pickNone"))]));
   };
+  // WebKit blurs the search field before a mouse click focuses a result.
+  // Keep the list (:focus-within) visible until the chosen button fires.
+  list.addEventListener("mousedown", e => {
+    if (e.target.closest("button")) e.preventDefault();
+  });
   input.addEventListener("input", fill);
   fill();
   return h("div.map-picker", {}, input, list);

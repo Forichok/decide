@@ -858,9 +858,16 @@ test("the Mermaid frame is served with its own policy header, sandboxed and fetc
   const html = await res.text();
   const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash("sha256").update(m[1]).digest("base64")}'`);
   assert.equal(inline.length, 1, "one inline script, allowed by its hash");
-  assert.equal(policy, `default-src 'none'; script-src 'self' ${inline[0]}; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; sandbox allow-scripts`);
+  const bundleNonce = value => value.match(/<script nonce="([a-zA-Z0-9+/]{24})" src="\/ui\/vendor\/mermaid\.min\.js"><\/script>/)?.[1];
+  const nonce = bundleNonce(html);
+  assert.ok(nonce, "the local bundle has its own nonce");
+  const second = await fetch(url(port, "/ui/vendor/mermaid-frame.html"));
+  assert.equal(second.status, 200);
+  const next = bundleNonce(await second.text());
+  assert.ok(next, "the second response also contains the authorized bundle");
+  assert.notEqual(next, nonce, "a new frame gets a fresh nonce");
+  assert.equal(policy, `default-src 'none'; script-src 'nonce-${nonce}' ${inline[0]}; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; sandbox allow-scripts`);
   assert.doesNotMatch(policy, /allow-same-origin|https?:|\*/);
-  assert.match(html, /<script src="\/ui\/vendor\/mermaid\.min\.js"><\/script>/, "a classic script: a module would be fetched with Origin: null");
   assert.doesNotMatch(html, /type="module"/);
   assert.equal((await fetch(url(port, "/ui/vendor/mermaid.min.js"))).status, 200);
   assert.equal((await fetch(url(port, "/ui/vendor/mermaid.min.js"))).headers.get("content-security-policy"), null);

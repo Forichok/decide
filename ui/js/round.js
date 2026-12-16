@@ -5,6 +5,7 @@ import { h, icon, $, $$ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { md } from "./md.js";
 import { renderMedia } from "./media.js";
+import { hasQuick, quickEdits } from "./quick.js";
 import { questionFinder } from "./jump.js";
 import { taskPanel } from "./brief.js";
 import { renderQuestion, syncQuestion } from "./question.js";
@@ -41,7 +42,7 @@ export function mountRound(data, env) {
     comment: draft.comment || "",
     commentFiles: draft.commentFiles || [],
     files: new Map([...(draft.files || []), ...Object.entries(round.files || {})]),
-    ui: { note: new Set(), other: new Set(), ask: new Set(), askDraft: noteMap((qid, text) => store.saveNote(round.id, qid, text).catch(() => {})) },
+    ui: { quick: quickEdits(round.id), note: new Set(), other: new Set(), ask: new Set(), askDraft: noteMap((qid, text) => store.saveNote(round.id, qid, text).catch(() => {})) },
   };
   // A question being written for the agent comes back with its box open.
   for (const [qid, text] of Object.entries(round.notes || {})) {
@@ -105,6 +106,9 @@ export function mountRound(data, env) {
       // independent note separate while that request is active.
       if (patch.flag === "none" && a.flag !== "none") a.noteBeforeNone = a.note;
       const undoNone = a.flag === "none" && "flag" in patch && patch.flag !== "none";
+      if (("selected" in patch || "other" in patch) && hasQuick(qById.get(qid))) {
+        patch = { ...patch, condition: s.ui.quick.switchPick(qid, a, { ...a, ...patch }) };
+      }
       Object.assign(a, patch);
       if (undoNone) {
         a.note = a.noteBeforeNone || "";
@@ -174,6 +178,7 @@ export function mountRound(data, env) {
     },
     answerAgain(qid) {
       react.kept.delete(qid);
+      s.ui.quick.forget(qid);
       delete answers[qid].noteBeforeNone;
       Object.assign(answers[qid], emptyAnswer(qById.get(qid)), { condition: "", revisit: "" });
       syncAll();
@@ -532,6 +537,14 @@ export function mountRound(data, env) {
     comment: () => s.comment,
     payload: (final) => ({ answers: final, comment: s.comment.trim(), attachments: s.commentFiles, elapsedSec: elapsed() }),
     find: finder.open,
+    focusPendingEdit() {
+      const input = $(".card:not([hidden]):not(.st-ghost) .quick-panel[data-dirty]:not([hidden]) .quick-input", main);
+      if (!input) return false;
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({ block: "center" });
+      toast(t("quick.unfinished"));
+      return true;
+    },
     current: () => tracker.get(),
     setCurrent: (qid) => tracker.set(qid),
     // New agent replies clear the "explain" mark: the user can now decide.
@@ -564,6 +577,7 @@ export function mountRound(data, env) {
       stopStatus();
       stopScroll();
       seen.stop({ settled });
+      if (settled) s.ui.quick.clear();
     },
   };
 }
@@ -674,35 +688,39 @@ function keepScroll(id, cards) {
     } catch {}
   };
   const was = read();
+  let frame = 0, settle = 0;
   let restoring = Boolean(was);
   if (was) {
-    // After the caller's own scroll to the top, and once more when late layout settled.
+    // Restore instantly. Correct late layout only if the reader hasn't moved on.
     const put = () => {
       const c = was.qid && document.getElementById(`q-${was.qid}`);
-      if (c && !c.hidden) window.scrollBy(0, c.getBoundingClientRect().top - (was.offset || 0));
-      else window.scrollTo(0, was.y || 0);
+      const top = c && !c.hidden ? scrollY + c.getBoundingClientRect().top - (was.offset || 0) : was.y || 0;
+      window.scrollTo({ top, behavior: "instant" });
     };
-    requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      frame = 0;
       put();
-      setTimeout(() => {
-        put();
+      const position = scrollY;
+      settle = setTimeout(() => {
+        if (scrollY === position) put();
         restoring = false;
+        save();
       }, 300);
     });
   }
-  let queued = false;
   const onScroll = () => {
-    if (restoring || queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
+    if (restoring || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
       save();
     });
   };
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("pagehide", save);
   return () => {
-    if (!restoring) save();
+    cancelAnimationFrame(frame);
+    clearTimeout(settle);
+    if (!restoring || settle) save();
     window.removeEventListener("scroll", onScroll);
     window.removeEventListener("pagehide", save);
   };

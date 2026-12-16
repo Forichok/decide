@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { startDecide, spec, writeFile, MOBILE, DESKTOP } from "./helpers.mjs";
-import { card, openRound, opt, until } from "./ui.mjs";
+import { card, openRound, opt, tabKey, until } from "./ui.mjs";
 
 // One test per acceptance item of the design, named after it.
 
@@ -107,10 +107,10 @@ test("a round with 12 or more questions stays usable: keys move, answers save, t
   await expect(page.locator("#bar .seg-dot")).toHaveCount(15);
 });
 
-test("the skip link is the first stop in the tab order and lands on the questions", async ({ page }) => {
+test("the skip link is the first stop in the tab order and lands on the questions", async ({ page, browserName }) => {
   const id = await d.open(spec());
   await openRound(page, d, id);
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tabKey(browserName));
   const skip = page.locator(".skip-link");
   await expect(skip).toBeFocused();
   await expect(skip).toBeInViewport();

@@ -197,11 +197,11 @@ function ownBox(s, c) {
   );
 }
 
-// ---- drag: left / right picks a side, up skips
+// ---- drag: left / right picks a side. On touch, vertical movement scrolls the card.
 function bindDrag(s, card) {
   let start = null;
   card.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.target.closest("button, a, textarea, input, .media-stop, .sw-ask, .sw-explain, .sw-facets, .sw-edit-bar")) return;
+    if (!e.isPrimary || e.button !== 0 || e.target.closest("button, a, textarea, input, .media-stop, .sw-ask, .sw-explain, .sw-facets, .sw-edit-bar")) return;
     start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     card.setPointerCapture(e.pointerId);
     card.classList.add("dragging");
@@ -209,24 +209,30 @@ function bindDrag(s, card) {
   card.addEventListener("pointermove", (e) => {
     if (!start || e.pointerId !== start.id) return;
     const dx = e.clientX - start.x;
-    const dy = Math.min(0, e.clientY - start.y);
+    const dy = e.pointerType === "touch" ? 0 : Math.min(0, e.clientY - start.y);
     card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
     card.style.setProperty("--l", String(Math.min(1, Math.max(0, -dx / DRAG_PICK))));
     card.style.setProperty("--r", String(Math.min(1, Math.max(0, dx / DRAG_PICK))));
     card.style.setProperty("--u", String(Math.abs(dx) < DRAG_PICK / 2 ? Math.min(1, Math.max(0, -dy / DRAG_PICK)) : 0));
   });
-  const end = (e) => {
+  const reset = (e) => {
     if (!start || e.pointerId !== start.id) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
+    const origin = start;
     start = null;
     card.classList.remove("dragging");
     card.style.transform = "";
     for (const v of ["--l", "--r", "--u"]) card.style.removeProperty(v);
+    return origin;
+  };
+  card.addEventListener("pointerup", (e) => {
+    const origin = reset(e);
+    if (!origin) return;
+    const dx = e.clientX - origin.x;
+    const dy = e.clientY - origin.y;
     if (dx <= -DRAG_PICK) s.answer("left");
     else if (dx >= DRAG_PICK) s.answer("right");
-    else if (dy <= -DRAG_PICK && Math.abs(dx) < DRAG_PICK / 2) s.answer("skip");
-  };
-  card.addEventListener("pointerup", end);
-  card.addEventListener("pointercancel", end);
+    else if (e.pointerType !== "touch" && dy <= -DRAG_PICK && Math.abs(dx) < DRAG_PICK / 2) s.answer("skip");
+  });
+  card.addEventListener("pointercancel", reset);
+  card.addEventListener("lostpointercapture", reset);
 }

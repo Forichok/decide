@@ -204,10 +204,13 @@ export function mountSwipe(round, env) {
   const confFill = h("div.sw-conf-fill");
   const confNum = h("span.sw-conf-num");
   const counter = h("span.sw-count");
+  const shortCount = h("span.sw-history-short");
+  const confidence = h("div.sw-conf", { title: t("sw.confTitle") },
+    h("span.sw-conf-label", {}, t("sw.conf")), h("div.sw-conf-track", {}, confFill), confNum);
   const history = h("button.chip.sw-history-trigger", {
     type: "button", title: t("sw.historyTitle"), "aria-haspopup": "dialog",
     onclick: () => !s.finishing && !s.savingEdit && openHistory(s),
-  }, h("span", { html: icon("history") }), counter, h("span.sw-history-short", {}, t("sw.historyShort")));
+  }, h("span", { html: icon("history") }), counter, shortCount);
   const presence = h("span.chip.static.presence");
   const status = h("div.sw-status", { "aria-live": "polite" });
   const delta = h("span.chip.static.sw-delta", { hidden: true, "aria-live": "polite" });
@@ -219,7 +222,7 @@ export function mountSwipe(round, env) {
       "header.sw-top",
       {},
       h("h1.sw-title", {}, s.deck.title),
-      h("div.sw-conf", { title: t("sw.confTitle") }, h("span.sw-conf-label", {}, t("sw.conf")), h("div.sw-conf-track", {}, confFill), confNum),
+      confidence,
       h("div.meta-row.sw-meta", {}, history, delta, presence, status),
     ),
     deckView.doneBanner,
@@ -236,7 +239,10 @@ export function mountSwipe(round, env) {
     const ghosts = s.states().ghosts;
     const live = deck.cards.filter((c) => !ghosts.has(c.id));
     if (s.editing && (ghosts.has(s.editing.id) || !a[s.editing.id] || !s.byId().has(s.editing.id))) leaveEdit();
-    counter.textContent = t("sw.count", live.filter((c) => a[c.id]).length, live.length);
+    const answered = live.filter((c) => a[c.id]).length;
+    counter.textContent = t("sw.count", answered, live.length);
+    shortCount.textContent = `${t("sw.historyShort")} ${answered}/${live.length}`;
+    confidence.hidden = !deck.confidence;
     history.setAttribute("aria-label", `${t("sw.historyTitle")} · ${counter.textContent}`);
     confFill.style.transform = `scaleX(${deck.confidence / 100})`;
     confFill.dataset.level = deck.confidence >= 80 ? "high" : deck.confidence >= 45 ? "mid" : "low";
@@ -531,7 +537,7 @@ export function mountSwipe(round, env) {
   return {
     id: round.id,
     mode: "swipe",
-    spec: s.deck,
+    get spec() { return s.deck; },
     setDialog(next) {
       const had = new Set(s.dialog.filter((d) => d.reply).map((d) => d.id));
       s.dialog = next;
@@ -541,7 +547,7 @@ export function mountSwipe(round, env) {
     },
     setDeck(next, view, seq) {
       const a = s.answers();
-      const shown = s.queue()[0]?.id;
+      const shown = !s.flying && $(".sw-card.front", deckView.stack)?.dataset.card;
       const before = new Set(s.deck.cards.map((c) => c.id));
       const after = new Set(next.cards.map((c) => c.id));
       const added = next.cards.filter((c) => !before.has(c.id)).map((c) => c.id);

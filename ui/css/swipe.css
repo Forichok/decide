@@ -116,10 +116,11 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   border-radius: 26px; background: var(--card-bg);
   -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur);
   border: 1px solid var(--card-edge); box-shadow: var(--card-shadow);
-  touch-action: pan-y; user-select: none; transform-origin: 50% 100%;
+  touch-action: pan-y pinch-zoom; user-select: none; transform-origin: 50% 100%;
 }
 .sw-card-body {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
   --pad: var(--space-5, 24px);
   display: flex; flex-direction: column; gap: var(--space-4, 16px); padding: var(--pad) var(--pad) var(--space-4, 18px);
 }

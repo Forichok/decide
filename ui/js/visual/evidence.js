@@ -124,7 +124,10 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     preservePosition(() => { zoom = Number(value); });
   }, "va-zoom");
   const divider = h("input.va-divider", { type: "range", min: 0, max: 100, value: 50, "aria-label": word("divider") });
-  divider.oninput = () => view.style.setProperty("--cut", divider.value + "%");
+  divider.oninput = () => {
+    view.style.setProperty("--cut", divider.value + "%");
+    updateMarkButton();
+  };
   const picker = h("div.va-format", {}, has("image") && has("video") ? [photos, motion] : []);
   const layouts = h("div.va-format");
   const info = h("button.icon-btn.va-info", { type: "button", title: word("details"), "aria-label": word("details"), onclick: () => {
@@ -152,7 +155,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
         view.style.setProperty(`--${side}-aspect`, String(img.naturalWidth / img.naturalHeight));
         view.style.setProperty(`--${side}-width`, img.naturalWidth + "px");
       };
-      img.addEventListener("load", () => { sizeImage(); autoLayout(); });
+      img.addEventListener("load", () => { sizeImage(); autoLayout(); updateMarkButton(); });
       if (img.naturalHeight) sizeImage();
     }
     const status = h("p.va-empty", { hidden: true }, word("loadFailed"));
@@ -199,7 +202,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
       }
       else if (["Enter", " "].includes(e.key)) { e.preventDefault(); clear(); addMark(side, cursor); }
     };
-    const pane = panes[side] = h("div.va-scroll", {}, plane);
+    const pane = panes[side] = h("div.va-scroll", {}, h("div.va-canvas", {}, plane));
     pane.onscroll = () => {
       if (syncing) return;
       const other = panes[side === "before" ? "after" : "before"];
@@ -240,6 +243,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     markButton.title = markLabel + (marking ? " (Esc)" : " (M)");
     markButton.setAttribute("aria-label", markLabel);
     markButton.replaceChildren(iconEl(marking ? "x" : "pointer"), h("span.va-mark-name", {}, markLabel));
+    updateMarkButton();
     hint.hidden = !marking;
     for (const [b, state] of [[photos, kind === "image"], [motion, kind === "video"], [split, !activeWipe && !expanded], [dividerMode, activeWipe], [markButton, marking]]) b.setAttribute("aria-pressed", String(state));
     if (player) player.el.hidden = kind !== "video";
@@ -249,7 +253,6 @@ export function evidenceViewer(task, evidence, range, save, remember) {
       fig.hidden = Boolean(expanded && expanded !== side);
       panes[side].hidden = !asset?.[kind]; fig.querySelector(".va-empty").hidden = Boolean(asset?.[kind]);
       for (const media of plane.querySelectorAll("img, video")) media.hidden = media.tagName !== (kind === "video" ? "VIDEO" : "IMG");
-      plane.style.width = (kind === "image" ? zoom * 100 : 100) + "%";
       plane.classList.toggle("drawing", marking && Boolean(asset?.image));
       plane.tabIndex = marking && asset?.image ? 0 : -1;
       if (plane.tabIndex === 0) { plane.setAttribute("role", "button"); plane.setAttribute("aria-label", word(side) + " · " + word("markProblem")); }
@@ -285,13 +288,20 @@ export function evidenceViewer(task, evidence, range, save, remember) {
   }
   if (sameImages && "ResizeObserver" in window) new ResizeObserver(autoLayout).observe(stage);
   update(); setMarks([]);
+  function markSide() {
+    if (expanded && evidence[expanded]?.image) return expanded;
+    return evidence.after?.image && (!wipe || divider.value !== "100") ? "after" : "before";
+  }
+  function updateMarkButton() {
+    markButton.disabled = !marking && !planes[markSide()].querySelector("img")?.naturalWidth;
+  }
   function markImage() {
-    if (readOnly || !has("image")) return;
+    const side = markSide();
+    if (readOnly || !planes[side].querySelector("img")?.naturalWidth) return;
     player?.pause();
     kind = "image"; marking = true;
     if (expanded && !evidence[expanded]?.image) expanded = "";
     update();
-    const side = expanded || (evidence.after?.image && (divider.hidden || divider.value !== "100") ? "after" : "before");
     hint.scrollIntoView({ block: "nearest", behavior: "instant" });
     planes[side].focus({ preventScroll: true });
   }

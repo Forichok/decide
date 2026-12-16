@@ -254,7 +254,7 @@ export function renderBar(s) {
         waiting.length > 0 && stat("decisions", "warn", t("cr.bar.decisions", waiting.length), () => s.goPlace(waiting[0].chapter, waiting[0].index)),
         !checks.total && stat("nochecks", "warn", t("cr.checksNone"), toChecks),
         open.length > 0 && stat("findings", "low", t("cr.bar.findings", open.length), () => s.goReviewers(open[0].id)),
-        checks.missing > 0 && stat("missing", "low", t("cr.bar.missing", checks.missing), toChecks),
+        checks.missing > 0 && stat("missing", "low", t("cr.bar.missing", checks.missing), toChecks, t("cr.alert.missing", checks.missing)),
         said > 0 && stat("said", "low", t("cr.said.some", said), null,
           [n.fix && t("cr.n.fix", n.fix), n.question && t("cr.n.question", n.question), n.nit && t("cr.n.nit", n.nit)].filter(Boolean).join(", ")),
       ].filter(Boolean));

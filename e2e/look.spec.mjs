@@ -56,7 +56,8 @@ test("the page follows the system theme and the toggle wins", async ({ page }) =
   expect(bgDark).not.toBe(bgLight);
 });
 
-test("floating chrome is glass by default and solid under reduced transparency", async ({ page }) => {
+test("floating chrome is glass by default and solid under reduced transparency", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Emulating reduced transparency requires CDP.");
   await openRound(page, d, id);
   const token = (name) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
   expect(await token("--glass-blur")).toContain("blur");
@@ -86,4 +87,26 @@ test("a round's header on a phone is one row inside the screen, and every contro
     expect(size.x + size.width).toBeLessThanOrEqual(375);
     await expect(control).toHaveAccessibleName(/\S/);
   }
+});
+
+test.describe("compact navigation", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("a 320px Russian header keeps all the controls and the round switcher in reach", async ({ page }) => {
+    await d.open(spec({ title: "Второй раунд" }));
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(d.origin + "/?lang=ru#r=" + id);
+    const head = page.locator(".eyebrow");
+    await expect(head.locator(".inbox-btn")).toBeVisible();
+    await expect(head.locator(".round-thread-button")).toBeVisible();
+    expect((await head.boundingBox()).height).toBeLessThan(64);
+    for (const control of await head.locator("a:visible, button:visible").all()) {
+      const box = await control.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+      await expect(control).toHaveAccessibleName(/\S/);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await head.locator(".inbox-btn").tap();
+    await expect(page.locator("body")).toHaveClass(/rail-open/);
+  });
 });

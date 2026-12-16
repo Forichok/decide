@@ -15,7 +15,7 @@ body.visual-mode .toc { display: none; }
 .va-revisions code { font: 12px var(--mono); color: var(--tx-dim); }
 .va-summary { margin: 6px 0 16px; padding-inline-start: 1.3em; max-width: 75ch; }
 .va-summary li::marker { color: var(--accent-tx); }
-.va-task, .va-replies, .va-verdict { overflow-wrap: anywhere; }
+.va-task, .va-replies, .va-verdict, .va-result { overflow-wrap: anywhere; }
 .va-task h2, .va-replies h2, .va-verdict h2 { margin: 0; font-size: clamp(22px, 2.3vw, 30px); letter-spacing: -.035em; line-height: 1.18; }
 .va-task h2:focus, .va-replies h2:focus { outline: none; }
 .va-task h3, .va-replies h3 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.4; }
@@ -63,14 +63,16 @@ body.visual-mode .toc { display: none; }
 }
 .va-compare.fit:not(.wipe) [data-side=before] { --fit: var(--before-fit); }
 .va-compare.fit:not(.wipe) [data-side=after] { --fit: var(--after-fit); }
-.va-compare.fit .va-plane { max-width: calc(var(--fit) * var(--zoom)); margin-inline: auto; }
+.va-compare.fit .va-canvas { width: calc(100% * var(--zoom)); max-width: calc(var(--fit) * var(--zoom)); margin-inline: auto; }
+.va-compare.fit .va-plane { overflow: clip; }
 .va-compare.fit.one .va-side { width: 100%; max-width: calc(var(--fit) * var(--zoom) + 2px); margin-inline: auto; }
-/* Full-page captures of the same viewport can have different heights. */
+/* In Wipe, both panes scroll as far as the taller image. Markers stay bound to the image. */
 .va-compare.fit.wipe {
   --fit: min(var(--before-fit, var(--after-fit)), var(--after-fit, var(--before-fit)));
   max-width: calc(var(--fit) * var(--zoom) + 2px);
   margin-inline: auto;
 }
+.va-compare.fit.wipe .va-canvas { aspect-ratio: min(var(--before-aspect, var(--after-aspect)), var(--after-aspect, var(--before-aspect))); }
 .va-plane.drawing { cursor: crosshair; touch-action: none; user-select: none; }
 .va-plane.drawing:focus-visible { outline-offset: -3px; }
 .va-marks-layer { position: absolute; inset: 0; pointer-events: none; }

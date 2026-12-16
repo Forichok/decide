@@ -48,6 +48,17 @@
   }
   .eyebrow:has(.inbox-btn:not([hidden])) .brand, .eyebrow:has(.round-thread-button) .brand { min-width: 44px; min-height: 44px; justify-content: center; margin-left: -12px; }
 }
+/* Keep the round switcher and its live count on one line on small phones. */
+.inbox-icon { display: none; }
+@media (max-width: 420px) {
+  .eyebrow { gap: clamp(1px, 5vw - 15px, 6px); padding-right: 4px; }
+  .inbox-btn .inbox-label { display: none; }
+  .eyebrow .inbox-btn { width: 44px; height: 44px; padding: 0; justify-content: center; }
+  .inbox-icon { display: grid; place-items: center; position: relative; }
+  .inbox-icon .i { width: 19px; height: 19px; }
+  .inbox-number { position: absolute; top: -7px; left: 10px; border-radius: 12px; padding: 0 4px; min-width: 15px;
+    background: var(--accent); color: var(--on-accent); font: 650 10px/15px var(--font); text-align: center; }
+}
 h1.title {
   font-size: var(--step-4);
   line-height: 1.12;

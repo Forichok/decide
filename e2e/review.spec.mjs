@@ -6,8 +6,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { startDecide } from "./helpers.mjs";
+import { tabKey } from "./ui.mjs";
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
+const routedTest = test.extend({ serviceWorkers: "block" });
 
 // The bar suggests one verdict. Confirmation always offers all three.
 const pickVerdict = async (page, verdict) => {
@@ -349,7 +351,7 @@ const TALL = {
   chapters: Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, title: `Chapter ${i}`, hunks: [`chapter-${i}/`], focus: [{ at: `chapter-${i}/file-0.mjs:30`, kind: "risk", note: `Risk ${i}` }] })),
 };
 
-test("whole diff loads every chapter, mechanical group and the rest before Fold back", async ({ page }) => {
+routedTest("whole diff loads every chapter, mechanical group and the rest before Fold back", async ({ page }) => {
   const opened = await d.must("POST", "/api/rounds", { project: d.project, spec: SPEC, mode: "review", open: false });
   let releaseRest;
   const restGate = new Promise((resolve) => { releaseRest = resolve; });
@@ -369,7 +371,7 @@ test("whole diff loads every chapter, mechanical group and the rest before Fold 
   await expect(page.locator("body")).not.toContainText("no tests in this chapter");
 });
 
-for (const [narrow, theme] of [[false, "light"], [true, "light"], [true, "dark"]]) test(`chapter navigation settles on the target (narrow=${narrow}, theme=${theme})`, async ({ page }) => {
+for (const [narrow, theme] of [[false, "light"], [true, "light"], [true, "dark"]]) routedTest(`chapter navigation settles on the target (narrow=${narrow}, theme=${theme})`, async ({ page, browserName }) => {
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: narrow ? 1100 : 1280, height: 800 });
   const opened = await d.must("POST", "/api/rounds", { project: d.project, spec: TALL, mode: "review", open: false, head: "tall" });
@@ -384,7 +386,7 @@ for (const [narrow, theme] of [[false, "light"], [true, "light"], [true, "dark"]
     await menu.focus();
     await menu.press("Enter");
     await expect(page.locator(".cr-chapters-menu").getByRole("button", { name: "Files", exact: true })).toBeVisible();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tabKey(browserName)}`);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(menu).toBeFocused();
@@ -393,18 +395,23 @@ for (const [narrow, theme] of [[false, "light"], [true, "light"], [true, "dark"]
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".cr-chapters-menu")).toBeHidden();
     await menu.click();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tabKey(browserName)}`);
     await expect(menu).toBeFocused();
     await expect(menu).toHaveAttribute("aria-expanded", "true");
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tabKey(browserName)}`);
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".cr-chapters-menu")).toBeHidden();
     await menu.click();
     await page.locator(".cr-chapters-menu button").last().focus();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tabKey(browserName));
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".cr-chapters-menu")).toBeHidden();
     await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
   } else await expect(menu).toBeHidden();
   await page.locator(".cr-rail-item").filter({ hasText: "Chapter 6" }).click();
   if (narrow) await expect(menu).toHaveAttribute("aria-expanded", "false");
@@ -508,7 +515,7 @@ async function exposeChangedRows(page, host) {
   await rows.last().scrollIntoViewIfNeeded();
 }
 
-test('coverage distinguishes hidden, partial and opened pieces, survives reload and warns on approval', async ({ page }) => {
+test('coverage distinguishes hidden, partial and opened pieces, survives reload and warns on approval', async ({ page, browserName }) => {
   const opened = await d.must('POST', '/api/rounds', { project: d.project, spec: GUIDE, mode: 'review', open: false, head: 'guide' });
   await page.goto(opened.url.replace("/#", "/?lang=en#"));
   await page.locator('#cr-overview .cr-route').click();
@@ -527,8 +534,8 @@ test('coverage distinguishes hidden, partial and opened pieces, survives reload 
   await expect(firstFile.locator(':scope > span')).toHaveCount(1);
   await expect(firstFile).toContainText('○ Not shown · +1 −1 · 1 hunk');
   await expect(firstFile).toBeFocused();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press(tabKey(browserName));
+  await page.keyboard.press(`Shift+${tabKey(browserName)}`);
   expect(await firstFile.evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset))).toBeLessThan(0);
   await expect(files.locator('.cr-coverage-summary')).toHaveText('Shown 0 of 3 pieces · 1 in part · 2 not shown');
   await files.getByRole('button', { name: /lib\/a.mjs/ }).click();
@@ -1036,7 +1043,7 @@ test('phone shows the change, exposes file actions and keeps the editor above th
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('a second line comment can be sent while the first refresh is still pending', async ({ page }) => {
+routedTest('a second line comment can be sent while the first refresh is still pending', async ({ page }) => {
   const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec: SPEC, mode: "review", open: false });
   await page.goto(`${d.origin}/?lang=en#r=${id}`);
   const first = page.locator('#cr-ch-top tr.cr-line.add[data-key="new:3"]');

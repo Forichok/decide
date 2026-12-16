@@ -124,6 +124,12 @@ test("Fit keeps the whole phone screenshot in view when flipping, wiping or retu
   await checkFit(2);
   await button("After").click();
   await checkFit(1);
+  const corner = await images.first().boundingBox();
+  await page.mouse.click(corner.x + corner.width - 8, corner.y + corner.height - 7);
+  await page.getByRole("textbox", { name: "Remark" }).fill("Check the bottom corner.");
+  await button("Save remark").click();
+  await expect(page.getByText("Check the bottom corner.", { exact: true })).toBeVisible();
+  await checkFit(1);
   await page.keyboard.press("b");
   await checkFit(1);
   await button("Wipe").click();
@@ -170,6 +176,13 @@ test("Wipe keeps the same width for the same page captured at different heights"
   await page.getByRole("combobox", { name: "Zoom" }).click();
   await page.getByRole("option", { name: "200%", exact: true }).click();
   for (const width of await widths()) expect(width).toBeCloseTo(after * 2, 1);
+
+  const panes = page.locator(".va-compare.wipe .va-scroll");
+  const bottom = await panes.last().evaluate(pane => pane.scrollHeight - pane.clientHeight);
+  const frame = await panes.last().boundingBox();
+  await page.mouse.move(frame.x + frame.width * .75, frame.y + frame.height * .75);
+  await page.mouse.wheel(0, bottom);
+  await expect.poll(() => panes.evaluateAll(nodes => nodes.map(pane => pane.scrollTop))).toEqual([bottom, bottom]);
 });
 
 test("decide on one task, pin a problem on the selected capture and submit the decisions", async ({ page }) => {
@@ -193,7 +206,8 @@ test("decide on one task, pin a problem on the selected capture and submit the d
   await card.locator(".va-controls").getByRole("button", { name: "Mark on the screenshot", exact: true }).click();
   const plane = card.locator(".va-evidence:visible [data-side=after] .va-plane");
   await plane.click({ position: { x: 50, y: 60 } });
-  await dialog.getByRole("textbox").fill("The button is clipped here.");
+  const remark = "The button is clipped here. https://example.test/" + "abcdefghijklmnopqrstuvwxyz".repeat(10);
+  await dialog.getByRole("textbox").fill(remark);
   await dialog.getByRole("button", { name: "Save remark" }).click();
   await nextTask(page);
   const other = page.locator('[data-task="history"]');
@@ -202,6 +216,9 @@ test("decide on one task, pin a problem on the selected capture and submit the d
   await verdict(page);
   await page.getByRole("button", { name: "Return for changes" }).click();
   await expect(page.locator(".va-result")).toContainText("Keep keyboard focus on Save.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".va-result")).toContainText(remark);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const { result } = await daemon.round(id);
   expect(result.taskDecisions.save).toEqual({ choice: "conditional", note: "Keep keyboard focus on Save." });
   expect(result.taskDecisions.history.choice).toBe("reject");
@@ -472,6 +489,22 @@ test("mark the visible half of a wipe without shrinking it, then flip between fu
   await page.keyboard.press("b");
   await expect(page.locator("[data-side=before]")).toBeHidden();
   await expect(page.locator("[data-side=after]")).toBeVisible();
+});
+
+test("a visual condition draft reopens on the right task and cancel discards it", async ({ page }) => {
+  const id = await open(page);
+  await nextTask(page);
+  await page.locator(".va-bar:visible").getByRole("button", { name: "Later", exact: true }).click();
+  const field = page.locator("#va-condition");
+  await field.fill("When the archive returns");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Open the history" })).toBeVisible();
+  await expect(field).toHaveValue("When the archive returns", { timeout: 1300 });
+  expect((await daemon.round(id)).visual.taskDecisions?.history).toBeUndefined();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Open the history" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a reload restores the draft on its original capture and keeps the verdict note separate", async ({ page }) => {

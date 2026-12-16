@@ -19,7 +19,13 @@ test("with no agent listening the page says answers are saved and gives a line t
   await openRound(page, d, id);
   // The server counts a round as listened to for 90 s after the last wait. Instead of waiting that long, the
   // page is handed the same news the server's state event carries (the page's own module, same instance).
-  await page.evaluate(async () => (await import("/ui/js/header.js")).updatePresence(false));
+  await page.evaluate(async () => {
+    const { updatePresence } = await import("/ui/js/header.js");
+    const { onEvent } = await import("/ui/js/net.js");
+    // The initial live state may arrive after the card becomes visible.
+    onEvent("state", () => updatePresence(false));
+    updatePresence(false);
+  });
   const note = page.locator(".presence-note");
   await expect(note).toContainText("No agent is listening", { timeout: 8000 });
   await expect(note.locator(".paste-line code")).toContainText(id);
