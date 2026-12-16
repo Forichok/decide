@@ -26,7 +26,7 @@ export function syncToc(spec, answers, current) {
   for (const q of spec.questions) {
     const li = $(`#toc li[data-qid="${CSS.escape(q.id)}"]`);
     if (!li) continue;
-    li.hidden = !isVisible(q, answers);
+    li.hidden = !isVisible(q, answers) || document.getElementById(`q-${q.id}`)?.classList.contains("st-ghost");
     li.classList.toggle("done", isAnswered(q, answers[q.id]) || Boolean(answers[q.id]?.flag));
     li.classList.toggle("flagged", Boolean(answers[q.id]?.flag));
     li.classList.toggle("current", q.id === current);
@@ -47,9 +47,9 @@ export function syncProgress(spec, answers, current, go) {
     const byId = new Map(spec.questions.map((q, i) => [q.id, { q, i }]));
     segs.forEach((g, i) => {
       const el = box.children[i];
-      el.dataset.state = g.state;
+      el.dataset.state = g.state !== "current" && document.getElementById("q-" + g.id)?.classList.contains("st-stale") ? "stale" : g.state;
       const q = byId.get(g.id).q;
-      const label = t("progress.seg", i + 1, strip(q.title), t(`progress.state.${g.state}`));
+      const label = t("progress.seg", i + 1, strip(q.title), t(`progress.state.${el.dataset.state}`));
       el.title = label;
       el.setAttribute("aria-label", label);
       if (g.state === "current") el.setAttribute("aria-current", "step");
@@ -106,8 +106,15 @@ export function trackCurrent(onChange) {
 
 export function bindKeys(api) {
   const handler = (e) => {
-    const typing = e.target.closest?.("input, textarea, [contenteditable]");
+    const typing = e.target.closest?.("input, textarea, select, [role=combobox], [contenteditable]");
+    if (e.defaultPrevented || e.isComposing) return;
+    if (!modalOpen() && api.canFind() && ((e.metaKey || e.ctrlKey) && e.code === "KeyK" || !typing && e.key === "/")) {
+      e.preventDefault();
+      api.find();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      if (modalOpen() && !$("#overlay .review")) return;
       e.preventDefault();
       api.submit();
       return;

@@ -35,6 +35,7 @@ export function createDeck(s) {
   const doneBanner = h("div.sw-banner", { hidden: true });
   let frontSig = null; // the front card is rebuilt only when what it shows changes
   let endSig = null; // the same for the end-of-deck card
+  let flight = null;
 
   // The key strip stays on one line: while it wraps, it drops labels a step at a time.
   function fitKeys() {
@@ -69,7 +70,9 @@ export function createDeck(s) {
     s.readFor(top.id);
     const back = q.slice(1, 3).map((c, i) => backCard(c, i + 1, s.arrived.has(c.id)));
     const recheck = s.isRecheck(top.id);
-    const sig = JSON.stringify([top, s.dialog.filter((d) => d.qid === top.id), s.asking === top.id, s.writing === top.id, deck.glossary, recheck]);
+    const editing = s.editing?.id === top.id;
+    const answers = s.answers();
+    const sig = JSON.stringify([top, s.dialog.filter((d) => d.qid === top.id), s.asking === top.id, s.writing === top.id, s.askSending.has(top.id), deck.glossary, recheck, (editing || recheck) && answers[top.id], top.from && answers[top.from]]);
     const old = $(".sw-card.front", stack);
     let front = old;
     if (!old || sig !== frontSig || old.dataset.card !== top.id || old.matches(".fly-left, .fly-right, .fly-up")) {
@@ -85,7 +88,7 @@ export function createDeck(s) {
       // Why it came back, and one click to keep the earlier pick (the same arrow keeps it too).
       const why = s.states().stale.get(top.id);
       const old = s.answers()[top.id];
-      q?.after(
+      $(".sw-question-head", front)?.after(
         h(
           "div.sw-recheck",
           { role: "status" },
@@ -102,7 +105,23 @@ export function createDeck(s) {
       left.classList.add("bump");
       s.arrived = new Set(); // slide in once, not on every repaint
     }
-    stack.replaceChildren(...back.reverse(), front);
+    if (front === old) {
+      for (const shell of [...stack.children]) if (shell !== front) shell.remove();
+      stack.prepend(...back.reverse());
+    } else {
+      const active = document.activeElement;
+      const hadFocus = old?.contains(active);
+      const sameCard = old?.dataset.card === top.id;
+      const body = $(".sw-card-body", front);
+      const scroll = sameCard ? $(".sw-card-body", old).scrollTop : 0;
+      const focusSelectors = [".sw-ask-input", ".sw-ask-send", ".sw-explain-btn", ".sw-edit-cancel"];
+      const selector = sameCard && hadFocus && focusSelectors.find((sel) => active.matches(sel));
+      const control = selector && $(selector, front);
+      stack.replaceChildren(...back.reverse(), front);
+      body.scrollTop = scroll;
+      if (hadFocus) (control || front).focus({ preventScroll: true });
+      if (control instanceof HTMLTextAreaElement) control.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection);
+    }
     preload(q.slice(1, 1 + PRELOAD));
   }
 
@@ -134,13 +153,15 @@ export function createDeck(s) {
     if (!card || reduced.matches) return Promise.resolve();
     s.flying = true;
     card.classList.add(`fly-${side === "skip" || side === "own" ? "up" : side}`);
-    return new Promise((resolve) =>
+    flight = new Promise((resolve) =>
       setTimeout(() => {
         s.flying = false;
         resolve();
       }, FLY_MS),
     );
+    return flight;
   }
 
-  return { stack, keys, foot, doneBanner, paint, fly, stop: () => keysFit.disconnect() };
+  const focus = (selector) => $(selector, stack)?.focus({ preventScroll: selector === ".sw-card.front" });
+  return { stack, keys, foot, doneBanner, paint, fly, focus, afterFlight: () => flight, stop: () => keysFit.disconnect() };
 }

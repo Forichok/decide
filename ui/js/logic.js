@@ -111,7 +111,8 @@ function compact(q, a) {
   if (selected) r.selected = selected;
   if (a.other.trim()) r.other = a.other.trim();
   Object.assign(r, own);
-  if (a.note.trim()) r.note = a.note.trim();
+  const note = [a.flag === "none" && a.noteBeforeNone?.trim(), a.note.trim()].filter(Boolean).join("\n");
+  if (note) r.note = note;
   // "Yes, but…": the requirement belongs to what was picked, so it goes only with a pick.
   if (a.condition?.trim() && (r.selected?.length || r.other)) r.condition = a.condition.trim();
   if (a.flag === "later" && a.revisit?.trim()) r.revisit = a.revisit.trim();

@@ -455,7 +455,7 @@ function review() {
   const open = $("#overlay .review .btn.primary");
   if (open) return open.click();
   const r = app.round;
-  openReview({ spec: r.spec, answers: r.answers, comment: r.comment().trim(), onSend: send, onJump: go, askName: offline ? { value: answererName() } : null });
+  openReview({ spec: r.activeSpec(), answers: r.answers, comment: r.comment().trim(), onSend: send, onJump: go, askName: offline ? { value: answererName() } : null });
 }
 
 async function send(fill = "recommend", name = "") {
@@ -465,7 +465,7 @@ async function send(fill = "recommend", name = "") {
   try {
     // A flag or an answer still on its way lands first: the server adds the flags to the answers it sends.
     await store.flush();
-    const res = await submitRound(r.id, { ...r.payload(finalizeAnswers(r.spec, r.answers, { fill })), ...(offline ? { name } : {}) });
+    const res = await submitRound(r.id, { ...r.payload(finalizeAnswers(r.activeSpec(), r.answers, { fill })), ...(offline ? { name } : {}) });
     showDone(r.id, res.result);
   } catch (e) {
     if (e.status === 409) openRound(r.id, false);
@@ -491,7 +491,7 @@ function cancel() {
 
 // ---- navigation between questions
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const visibleIds = () => (app.round ? app.round.spec.questions.filter((q) => !app.round.card(q.id)?.hidden).map((q) => q.id) : []);
+const visibleIds = () => (app.round ? app.round.spec.questions.filter((q) => !app.round.card(q.id)?.hidden && !app.round.card(q.id)?.classList.contains("st-ghost")).map((q) => q.id) : []);
 
 function go(qid) {
   const c = app.round?.card(qid);
@@ -528,7 +528,7 @@ function nextOpen() {
 
 function currentQuestion() {
   const r = app.round;
-  const qid = r && (r.current() || visibleIds()[0]);
+  const qid = r && (visibleIds().includes(r.current()) ? r.current() : visibleIds()[0]);
   return qid ? r.question(qid) : null;
 }
 
@@ -631,7 +631,7 @@ async function boot() {
     syncTheme();
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintTheme);
-  bindKeys({ submit: review, step: (d) => app.round && step(d), nextOpen, act, help: () => (app.round?.help ? app.round.help() : swiping() || openHelp()), pick });
+  bindKeys({ find: () => app.round?.find?.(), canFind: () => Boolean(app.round?.find), submit: review, step: (d) => app.round && step(d), nextOpen, act, help: () => (app.round?.help ? app.round.help() : swiping() || openHelp()), pick });
   document.addEventListener("focusin", (e) => {
     if (app.done?.justFinished && e.target.closest("textarea, input, [contenteditable=true], [role=dialog]")) stay();
   });

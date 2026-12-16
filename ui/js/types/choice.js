@@ -30,9 +30,12 @@ export function renderChoice(q, ctx) {
         dataset: { oid: o.id },
         onclick: (e) => {
           if (e.target.closest("a, button, iframe, .media-stop")) return;
+          const selection = window.getSelection();
+          if (selection?.rangeCount && !selection.isCollapsed && opt.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
           choose(q, o.id, ctx);
         },
         onkeydown: (e) => {
+          if (e.target !== e.currentTarget) return;
           if (e.key === " " || e.key === "Enter") {
             e.preventDefault();
             choose(q, o.id, ctx);
@@ -73,6 +76,8 @@ export function renderChoice(q, ctx) {
 }
 
 export function choose(q, oid, ctx) {
+  // A card can briefly show an older list while its text field has focus.
+  if (ctx.available && !ctx.available(q).some(o => o.id === oid)) return;
   const a = ctx.answers[q.id];
   let selected;
   if (q.type === "multi") {

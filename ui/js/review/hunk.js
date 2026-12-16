@@ -14,7 +14,7 @@ import { createExposure } from "./exposure.js";
 import { renderFinding } from "./reviewers.js";
 import { resolutionMark } from "./resolved.js";
 import { renderDecision } from "./decisions.js";
-import { h } from "../dom.js";
+import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
 import { reviewFile } from "../net.js";
@@ -170,6 +170,10 @@ export function renderPiece(s, piece, { folded = false } = {}) {
   const lone = piece.status === "added" || piece.status === "deleted";
   const around = isHunk && !lone && tool(t("cr.around"), () => moreFile(false), t("cr.aroundTitle", STEP));
   const whole = isHunk && !lone && tool(t("cr.whole"), () => moreFile(true));
+  const toggle = h("button.cr-tools-toggle", {
+    type: "button", "aria-label": t("cr.tools"), "aria-expanded": "false",
+    onclick: () => toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true")),
+  }, iconEl("chevron"));
   const tests =
     listed &&
     h(
@@ -188,8 +192,9 @@ export function renderPiece(s, piece, { folded = false } = {}) {
       piece.test && h("span.badge.cr-test", {}, t("cr.test")),
       STATUS[piece.status] && h("span.badge", {}, t(STATUS[piece.status])),
       piece.modes && h("span.badge", {}, t("cr.modes", piece.modes[0], piece.modes[1])),
+      toggle,
       h("span.cr-at", { title: where(piece) }, where(piece)),
-      h("span.cr-tools", {}, expand, around, whole, tool(t("cr.askHunk"), () => s.compose({ hunk: piece.id, kind: "question" }), t("cr.askTitle")), tool(t("cr.commentHunk"), () => s.compose({ hunk: piece.id, kind: "fix" }), t("cr.commentTitle"))),
+      h("span.cr-tools", {}, expand, around, whole, tool(t("cr.askHunk"), () => s.compose({ hunk: piece.id, kind: "question" }), t("cr.askTitle")), tool([iconEl("chat"), t("cr.commentHunk")], () => s.compose({ hunk: piece.id, kind: "fix" }), t("cr.commentTitle"))),
     ),
     h("div.cr-hunk-notes"),
     tests,
@@ -379,27 +384,27 @@ export function renderPiece(s, piece, { folded = false } = {}) {
   });
 
   s.exposure ??= createExposure(s.id);
-  function exposedState(owner, changed) {
+  function exposedState(owner, changed, bottom) {
     const rows = [...tbody.querySelectorAll(`tr.cr-line.add[data-owner="${owner}"], tr.cr-line.del[data-owner="${owner}"]`)];
     // A whole-file host can intersect the viewport while another owner's rows are far below it.
     const visible = [];
     for (const row of rows) {
       const rect = row.getBoundingClientRect();
-      if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) visible.push(row.dataset.key);
+      if (rect.bottom > 0 && rect.top < bottom && rect.right > 0 && rect.left < innerWidth) visible.push(row.dataset.key);
     }
     return s.exposure.observe(owner, visible, changed);
   }
-  el.coverageState = () => {
+  function coverageState(bottom) {
     if (!isHunk) return "opened";
     const changed = lines.filter((l) => l.t === "add" || l.t === "del").length;
     // Count exposed rows: a full-diff request can be pending while s.full is already true.
-    return exposedState(piece.id, changed);
-  };
-  el.coveragePieces = () => {
-    const result = { [piece.id]: el.coverageState() };
+    return exposedState(piece.id, changed, bottom);
+  }
+  el.coveragePieces = bottom => {
+    const result = { [piece.id]: coverageState(bottom) };
     for (const owner of new Set([...(st.file?.before ?? []), ...(st.file?.after ?? [])].map(l => l.owner).filter(Boolean))) {
       const all = [...st.file.before, ...st.file.after].filter(l => l.owner === owner && l.t !== "ctx").length;
-      result[owner] = exposedState(owner, all);
+      result[owner] = exposedState(owner, all, bottom);
     }
     return result;
   };
@@ -453,7 +458,7 @@ function saved(s, c) {
 // around it does not take the caret.
 export function composer(s) {
   const d = s.draft;
-  const text = h("textarea", { rows: 3, "aria-label": t("cr.composeLabel"), placeholder: t(`cr.ph.${d.kind}`) });
+  const text = h("textarea", { rows: 2, "aria-label": t("cr.composeLabel"), placeholder: t(`cr.ph.${d.kind}`) });
   text.value = d.text || "";
   const send = h("button.btn.primary.cr-sm", { type: "button", onclick: () => s.send() });
   const hint = h("span.cr-hint");
@@ -487,7 +492,8 @@ export function composer(s) {
       s.closeDraft();
     }
   });
-  const el = h("div.cr-compose", {}, seg, text, h("div.row", {}, send, h("button.btn.ghost.cr-sm", { type: "button", onclick: () => s.closeDraft() }, t("cr.cancel")), hint));
+  const where = Number.isInteger(d.line) ? t(d.side === "old" ? "cr.onOldLine" : "cr.onLine", d.line) : t("cr.onHunk");
+  const el = h("div.cr-compose", {}, h("div.row", {}, seg, h("span.cr-hint", {}, where)), text, h("div.row", {}, send, h("button.btn.ghost.cr-sm", { type: "button", onclick: () => s.closeDraft() }, t("cr.cancel")), hint));
   pick(d.kind);
   el.focusText = () => text.focus({ preventScroll: true });
   el.pick = pick;

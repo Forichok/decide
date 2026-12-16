@@ -101,9 +101,9 @@ export function createChapters(s) {
       c.skim && h("div.cr-skim", {}, h("b", {}, t("cr.skim")), " ", h("span", { html: mdInline(c.skim) })),
       stat.focus.length > 0 &&
         h(
-          "div.cr-places",
+          "details.cr-places",
           {},
-          h("b", {}, t("cr.places", stat.focus.length)),
+          h("summary", {}, t("cr.places", stat.focus.length), h("span", { html: icon("chevron") })),
           h("ol", {}, stat.focus.map((f, k) => h("li", {}, h(`button${f.kind ? `.kind-${f.kind}` : ""}`, { type: "button", onclick: () => s.goPlace(c.id, k) }, f.kind && h("span.cr-kind", {}, t(`cr.placeKind.${f.kind}`)), h("code", {}, `${f.file}:${f.from === f.to ? f.from : `${f.from}–${f.to}`}`), f.note && h("span", { html: mdInline(f.note) }))))),
         ),
       body,

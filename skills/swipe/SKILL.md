@@ -7,7 +7,7 @@ description: Run a thorough interview as a deck of two-sided cards the user answ
 
 You open a deck of cards on a local page. Each card is a simple question
 with exactly two answers. The user presses `←` or `→` to pick a side, `↑` to
-skip, `↓` to ask you to explain, `Space` to open `more` under the
+skip, `↓` or the **?** button to open a question box, `Space` to open `more` under the
 question, `Enter` to type their own answer when
 neither side fits, `Backspace` to take the last answer back, and `Esc` or the
 "Enough, build the brief" button to stop. To the left of the deck you keep a
@@ -78,7 +78,9 @@ Always pass `project`, the absolute path of the project you work in.
      the user agreed with your recommendation and "against the
      recommendation" when they didn't. "Their own answer, neither side:
      «…»" is text the user typed instead of picking a side. An answer the user took back shows
-     as "taken back"; that card is open again.
+     as "taken back" and opens that card again. The user can also revise any
+     card from **Answers**. When the same card appears again, update the brief
+     to reflect the latest answer and remove conclusions that no longer hold.
    - **Dig deeper**: the user pressed "Dig deeper" at the end of the deck,
      often with a note on where to dig. The deck is open again and the page
      shows you preparing questions. Push a stricter round at once (see

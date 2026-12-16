@@ -7,7 +7,7 @@
 // The parts: brief.js (the left column), deck.js (stack, keys), card.js (one card), end.js (no card
 // left, the closing note). They share one state object `s` made here.
 
-import { h, $ } from "../dom.js";
+import { h, icon, $ } from "../dom.js";
 import { t } from "../i18n.js";
 import { eyebrow } from "../header.js";
 import { hideBar } from "../round.js";
@@ -18,6 +18,7 @@ import { resolve, sigOf, swipeQueues } from "../states.js";
 import { createBrief } from "./brief.js";
 import { createDeck } from "./deck.js";
 import { confirmFinish } from "./end.js";
+import { openHistory } from "./history.js";
 
 const SWIPE_KEYS = [
   ["←  →", "sw.helpPick"],
@@ -41,8 +42,9 @@ export function mountSwipe(round, env) {
     pinned: null, // a card brought back by undo goes first
     asking: null, // card id with the "explain" box open
     writing: null, // card id with the "own answer" box open
-    ownDraft: "",
-    askDraft: "",
+    askSending: new Set(),
+    editing: null,
+    savingEdit: false,
     note: "", // the closing note, shared by the done screen and the "Enough" dialog
     flying: false,
     finishing: false,
@@ -107,18 +109,23 @@ export function mountSwipe(round, env) {
       } catch {}
     },
   };
-  s.persist = () => {
-    const v = { note: s.note, own: s.ownDraft, ask: s.askDraft };
-    store.write(Object.values(v).some((x) => x.trim()) ? v : null);
+  const saved = store.read();
+  const drafts = new Map(Object.entries(saved.cards || {}));
+  s.note = saved.note || "";
+  const hasDrafts = () => Boolean(s.note.trim() || drafts.size);
+  s.persist = () => store.write(hasDrafts() ? {
+    note: s.note, cards: Object.fromEntries(drafts), asking: s.asking, writing: s.writing, editing: s.editing, pinned: s.pinned,
+  } : null);
+  s.draft = (id, kind) => drafts.get(id)?.[kind] || "";
+  s.saveDraft = (id, kind, value) => {
+    const card = { ...drafts.get(id) };
+    if (value) card[kind] = value;
+    else delete card[kind];
+    if (Object.values(card).some((text) => text.trim())) drafts.set(id, card);
+    else drafts.delete(id);
+    s.persist();
   };
-  {
-    const saved = store.read();
-    s.note = saved.note || "";
-    s.ownDraft = saved.own || "";
-    s.askDraft = saved.ask || "";
-  }
-  // While one of these holds text, the page does not reload on its own; a reload by hand restores it above.
-  holdReload("view", () => [s.note, s.ownDraft, s.askDraft].some((text) => text.trim()));
+  holdReload("view", hasDrafts);
 
   // How long the front card has been read: only while the tab is visible and no ask or own-answer box is open.
   const reading = { card: null, ms: 0, since: null };
@@ -159,9 +166,12 @@ export function mountSwipe(round, env) {
   s.isRecheck = (id) => Boolean(s.answers()[id]) && s.states().stale.has(id);
   s.queue = () => {
     const a = s.answers();
-    const { open, recheck } = swipeQueues(s.deck, Object.fromEntries(Object.entries(a).map(([id, v]) => [id, norm(v)])), s.states());
+    const states = s.states();
+    const { open, recheck } = swipeQueues(s.deck, Object.fromEntries(Object.entries(a).map(([id, v]) => [id, norm(v)])), states);
     const i = s.pinned ? open.findIndex((c) => c.id === s.pinned) : -1;
     if (i > 0) open.unshift(...open.splice(i, 1));
+    const edit = s.editing && a[s.editing.id] && !states.ghosts.has(s.editing.id) && s.byId().get(s.editing.id);
+    if (edit) return [edit, ...open, ...recheck.filter((c) => c.id !== edit.id)];
     return [...open, ...recheck];
   };
   s.ghosts = () => swipeQueues(s.deck, {}, s.states()).ghosts.map((c) => ({ card: c, reason: s.states().ghosts.get(c.id) }));
@@ -172,9 +182,18 @@ export function mountSwipe(round, env) {
   };
   // Boxes the user left open before a reload come back on the card they were for.
   {
+    s.pinned = saved.pinned || s.server.pinned || null;
+    const edit = saved.editing;
+    if (edit && s.answers()[edit.id] && s.byId().has(edit.id) && !s.states().ghosts.has(edit.id)) s.editing = edit;
     const top = s.queue()[0];
-    if (top && s.ownDraft.trim()) s.writing = top.id;
-    else if (top && s.askDraft.trim() && round.live) s.asking = top.id;
+    if (top) {
+      // Older drafts had no card ID and belonged to the front card.
+      if (saved.own?.trim()) s.saveDraft(top.id, "own", saved.own);
+      if (saved.ask?.trim()) s.saveDraft(top.id, "ask", saved.ask);
+      if ((saved.writing === top.id || saved.own) && s.draft(top.id, "own").trim()) s.writing = top.id;
+      else if ((saved.asking === top.id || saved.ask) && s.draft(top.id, "ask").trim() && round.live) s.asking = top.id;
+      s.persist();
+    }
   }
 
   // ---- layout
@@ -184,7 +203,11 @@ export function mountSwipe(round, env) {
   const deckView = createDeck(s);
   const confFill = h("div.sw-conf-fill");
   const confNum = h("span.sw-conf-num");
-  const counter = h("span.chip.static.sw-count");
+  const counter = h("span.sw-count");
+  const history = h("button.chip.sw-history-trigger", {
+    type: "button", title: t("sw.historyTitle"), "aria-haspopup": "dialog",
+    onclick: () => !s.finishing && !s.savingEdit && openHistory(s),
+  }, h("span", { html: icon("history") }), counter, h("span.sw-history-short", {}, t("sw.historyShort")));
   const presence = h("span.chip.static.presence");
   const status = h("div.sw-status", { "aria-live": "polite" });
   const delta = h("span.chip.static.sw-delta", { hidden: true, "aria-live": "polite" });
@@ -197,7 +220,7 @@ export function mountSwipe(round, env) {
       {},
       h("h1.sw-title", {}, s.deck.title),
       h("div.sw-conf", { title: t("sw.confTitle") }, h("span.sw-conf-label", {}, t("sw.conf")), h("div.sw-conf-track", {}, confFill), confNum),
-      h("div.meta-row.sw-meta", {}, counter, delta, presence, status),
+      h("div.meta-row.sw-meta", {}, history, delta, presence, status),
     ),
     deckView.doneBanner,
     deckView.stack,
@@ -210,8 +233,11 @@ export function mountSwipe(round, env) {
   s.paint = function paint() {
     const a = s.answers();
     const { deck } = s;
-    const live = deck.cards.filter((c) => !s.states().ghosts.has(c.id));
+    const ghosts = s.states().ghosts;
+    const live = deck.cards.filter((c) => !ghosts.has(c.id));
+    if (s.editing && (ghosts.has(s.editing.id) || !a[s.editing.id] || !s.byId().has(s.editing.id))) leaveEdit();
     counter.textContent = t("sw.count", live.filter((c) => a[c.id]).length, live.length);
+    history.setAttribute("aria-label", `${t("sw.historyTitle")} · ${counter.textContent}`);
     confFill.style.transform = `scaleX(${deck.confidence / 100})`;
     confFill.dataset.level = deck.confidence >= 80 ? "high" : deck.confidence >= 45 ? "mid" : "low";
     confNum.textContent = `${deck.confidence}%`;
@@ -257,18 +283,76 @@ export function mountSwipe(round, env) {
   }
 
   // ---- actions
+  function leaveEdit() {
+    ({ asking: s.asking, writing: s.writing } = s.editing);
+    s.editing = null;
+    s.persist();
+  }
+
+  s.edit = async (id) => {
+    if (s.flying) await deckView.afterFlight();
+    const savedAnswer = s.answers()[id];
+    if (s.finishing || s.savingEdit || !savedAnswer || s.states().ghosts.has(id)) return;
+    if (!s.editing) s.editing = { id, asking: s.asking, writing: s.writing };
+    else s.editing.id = id;
+    const hasQuestion = round.live && s.draft(id, "ask").trim();
+    s.writing = s.draft(id, "own").trim() || (savedAnswer.side === "own" && !hasQuestion) ? id : null;
+    s.asking = !s.writing && hasQuestion ? id : null;
+    s.persist();
+    s.paint();
+    deckView.focus(".sw-card.front");
+  };
+
+  s.closeEdit = () => {
+    if (!s.editing || s.savingEdit) return;
+    leaveEdit();
+    s.paint();
+    if (s.queue().length) deckView.focus(".sw-card.front");
+    else history.focus({ preventScroll: true });
+  };
+
   s.answer = async function answer(side, text) {
     const c = s.queue()[0];
-    if (!c || s.flying || s.finishing) return;
+    if (!c || s.flying || s.finishing || s.savingEdit) return;
     readTick();
     const ms = reading.card === c.id ? Math.round(reading.ms) : undefined;
+    const ownDraft = s.draft(c.id, "own");
+    const clearOwn = () => {
+      if (side === "own" && s.draft(c.id, "own") === ownDraft) s.saveDraft(c.id, "own", "");
+    };
+    const fail = (e) => toast(t(e.status === 409 ? "sw.closed" : e.status === 412 || e.status === 400 ? "sw.changed" : "sw.offline"));
+    const send = () => sendSwipe({ card: c.id, side, ...(side === "own" ? { text } : {}), rev: c.rev || 0, ms });
+
+    if (s.editing?.id === c.id) {
+      const old = s.answers()[c.id];
+      const same = old?.side === side && (side !== "own" || old.text === text);
+      s.savingEdit = true;
+      try {
+        // The server replaces an existing answer in one event. Leave the saved answer there until then.
+        if (!same) {
+          const previous = writes.get(c.id);
+          if (previous) await previous;
+          await send();
+          remember(c.id);
+        } else if (s.isRecheck(c.id)) {
+          await keepAnswer(round.id, c.id);
+          s.react.kept.set(c.id, sigOf(norm(old)));
+        }
+        clearOwn();
+      } catch (e) {
+        fail(e);
+        return;
+      } finally {
+        s.savingEdit = false;
+      }
+      return s.closeEdit();
+    }
+
     reading.card = null;
     s.asking = null;
-    s.askDraft = "";
     s.writing = null;
-    s.ownDraft = "";
-    s.persist();
     if (s.pinned === c.id) s.pinned = null;
+    s.persist();
     // An answer to check: the same side keeps it; another side takes the old answer back first.
     const old = s.isRecheck(c.id) ? s.answers()[c.id] : null;
     if (old && side === old.side && side !== "own") {
@@ -280,7 +364,6 @@ export function mountSwipe(round, env) {
     }
     const choice = side === "own" ? { side, text, at: Date.now() } : { side, at: Date.now() };
     remember(c.id);
-    const send = () => sendSwipe({ card: c.id, side, ...(side === "own" ? { text } : {}), rev: c.rev || 0, ms });
     // Sent before the card flies off, so the daemon knows which card is on screen next as soon as possible.
     const sent = writeCard(c.id, choice, () => old ? sendSwipe({ card: c.id, undo: true }).then(send) : send());
     sent.catch(() => {}); // the animation finishes before the error is shown
@@ -288,31 +371,29 @@ export function mountSwipe(round, env) {
     s.paint();
     try {
       await sent;
+      clearOwn();
     } catch (e) {
-      if (side === "own" && e.status !== 409 && !s.writing) {
-        // Keep what the user typed: the card comes back with the box open.
-        s.writing = s.queue()[0]?.id === c.id ? c.id : null;
-        s.ownDraft = s.writing ? text : "";
+      if (side === "own" && e.status !== 409 && !s.asking && !s.writing && s.queue()[0]?.id === c.id) {
+        s.writing = c.id;
         s.persist();
       }
-      // 412: the agent rewrote the card mid-flight; 400: it removed it.
-      toast(t(e.status === 409 ? "sw.closed" : e.status === 412 || e.status === 400 ? "sw.changed" : "sw.offline"));
+      fail(e);
       s.paint();
       return;
     }
   };
 
   s.undo = async function undo() {
-    if (s.finishing) return;
+    if (s.finishing || s.savingEdit) return;
+    if (s.editing) return s.closeEdit();
     const a = s.answers();
     const ghosts = s.states().ghosts;
     const id = trail.findLast(id => a[id] && !ghosts.has(id));
     if (!id) return toast(t("sw.nothingToUndo"));
     s.asking = null;
     s.writing = null;
-    s.ownDraft = "";
-    s.persist();
     s.pinned = id;
+    s.persist();
     const sent = writeCard(id, { undo: true }, () => sendSwipe({ card: id, undo: true }));
     s.paint();
     $(".sw-card.front", deckView.stack)?.classList.add("back-in");
@@ -325,32 +406,53 @@ export function mountSwipe(round, env) {
     s.paint();
   };
 
-  s.openAsk = () => {
+  s.openAsk = ({ keyboard = false } = {}) => {
     const c = s.queue()[0];
-    if (!c || !round.live) return;
-    s.asking = s.asking === c.id ? null : c.id;
+    if (!c || !round.live || s.flying || s.finishing || s.savingEdit) return;
+    if (s.asking === c.id) return s.closeComposer("ask");
+    s.asking = c.id;
     s.writing = null;
+    s.persist();
     s.paint();
+    deckView.focus(keyboard ? ".sw-ask-question .sw-ask-input" : ".sw-ask-send");
   };
 
   s.openOwn = () => {
     const c = s.queue()[0];
-    if (!c || s.flying || s.finishing) return;
-    s.writing = s.writing === c.id ? null : c.id;
+    if (!c || s.flying || s.finishing || s.savingEdit) return;
+    if (s.writing === c.id) return s.closeComposer("own");
+    s.writing = c.id;
     s.asking = null;
+    s.persist();
     s.paint();
+    deckView.focus(".sw-own-input");
   };
 
-  s.sendAsk = async (qid, text) => {
+  s.closeComposer = (kind) => {
+    if (kind === "ask") s.asking = null;
+    else s.writing = null;
+    s.persist();
+    s.paint();
+    deckView.focus(kind === "ask" ? ".sw-explain-btn" : ".sw-own");
+    if (kind === "own" && !$(".sw-card.front .sw-own")?.getClientRects().length) $(".sw-key.own")?.focus();
+  };
+
+  s.sendAsk = async (qid, draft) => {
+    if (s.askSending.has(qid)) return;
+    const text = draft.trim();
+    s.askSending.add(qid);
+    s.paint();
     try {
       const res = await askAgent(round.id, qid, text);
       if (!s.dialog.some((d) => d.id === res.id)) s.dialog = [...s.dialog, { id: res.id, qid, ask: text, seen: false, reply: null }];
-      s.asking = null;
-      s.askDraft = "";
-      s.persist();
-      s.paint();
+      const unchanged = s.draft(qid, "ask").trim() === text;
+      if (s.asking === qid && unchanged) s.closeComposer("ask");
+      if (unchanged) s.saveDraft(qid, "ask", "");
     } catch {
       toast(t("sw.askOffline"));
+    } finally {
+      s.askSending.delete(qid);
+      s.paint();
     }
   };
 
@@ -372,7 +474,7 @@ export function mountSwipe(round, env) {
   };
 
   s.finish = async () => {
-    if (s.finishing) return;
+    if (s.finishing || s.savingEdit) return;
     s.finishing = true;
     try {
       await Promise.all(writes.values());
@@ -395,6 +497,7 @@ export function mountSwipe(round, env) {
     // ⌘↵ comes through main.js (finish below); the rest is ours.
     if (e.target.closest?.("input, textarea, [contenteditable]") || modalOpen() || e.altKey || e.metaKey || e.ctrlKey) return;
     // Space folds the answers, but leaves a focused button, link or video and pages without a fold alone.
+    if (e.key === "Enter" && e.target.closest?.("button, a, summary")) return;
     if (e.key === " ") {
       if (e.target.closest?.("button, a, video, audio, select, summary") || !frontFacets()) return;
       e.preventDefault();
@@ -405,9 +508,15 @@ export function mountSwipe(round, env) {
       ArrowLeft: () => s.answer("left"),
       ArrowRight: () => s.answer("right"),
       ArrowUp: () => s.answer("skip"),
-      ArrowDown: () => s.openAsk(),
+      ArrowDown: () => s.openAsk({ keyboard: true }),
       Backspace: () => s.undo(),
-      Escape: () => confirmFinish(s),
+      Escape: () => {
+        const top = s.queue()[0]?.id;
+        if (top === s.asking) return s.closeComposer("ask");
+        if (top === s.writing) return s.closeComposer("own");
+        if (s.editing) return s.closeEdit();
+        confirmFinish(s);
+      },
       Enter: () => (s.queue().length ? s.openOwn() : s.deck.done && s.finish()),
       "?": () => openSwipeHelp(),
     }[e.key];

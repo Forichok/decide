@@ -246,7 +246,10 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
   return { send: () => send.click() };
 }
 
-const reviewWords = () => ({
+export const reviewWords = () => ({
+  yesBut: (text) => t("sum.condition", text),
+  none: (text) => t("quick.noneSet", text),
+  later: (text) => t("sum.later", text),
   explain: t("rv.explain"),
   skip: t("rv.skip"),
   delegate: t("rv.delegate"),
@@ -265,6 +268,7 @@ const KEYS = [
   ["1–9", "keys.pick"],
   ["J / K", "keys.move"],
   ["N", "keys.next"],
+  ["⌘K", "keys.find"],
   ["R", "keys.rec"],
   ["E", "keys.explain"],
   ["D", "keys.delegate"],

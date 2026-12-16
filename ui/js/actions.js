@@ -19,10 +19,12 @@ async function run(button, fn, done) {
 }
 
 // On a round that waits for answers.
-export function roundActions(id) {
-  const exportBtn = h("button.btn.sm", { type: "button", html: `${icon("download")}${t("actions.export")}` });
+export function roundActions(id, minutes) {
+  const exportBtn = h("button.icon-btn", { type: "button", title: t("actions.export"), "aria-label": t("actions.export"), html: icon("download") });
   exportBtn.onclick = () => run(exportBtn, () => exportRoundFile(id), (r) => toast(t("actions.exported", r.file)));
-  const fitBtn = h("button.btn.sm", { type: "button" }, t("actions.fit", FIT_MINUTES));
+  if (minutes < FIT_MINUTES) return h("div.actions-row", {}, exportBtn);
+  const fitBtn = h("button.chip.ghost.fit-btn", { type: "button", title: t("actions.fitHint", FIT_MINUTES), "aria-label": t("actions.fit", FIT_MINUTES) },
+    h("span", { html: icon("clock") }), h("span.fit-label", {}, t("actions.fit", FIT_MINUTES)));
   fitBtn.onclick = () =>
     run(
       fitBtn,

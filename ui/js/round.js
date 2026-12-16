@@ -5,6 +5,7 @@ import { h, icon, $, $$ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { md } from "./md.js";
 import { renderMedia } from "./media.js";
+import { questionFinder } from "./jump.js";
 import { taskPanel } from "./brief.js";
 import { renderQuestion, syncQuestion } from "./question.js";
 import { noteArea, paintFiles } from "./extras.js";
@@ -49,6 +50,7 @@ export function mountRound(data, env) {
     s.ui.ask.add(qid);
   }
   const live = Boolean(round.live);
+  const sendingAsks = new Set();
   // Nothing on this view lives only in page memory: what is typed is saved, and the store holds a reload
   // until it is on disk. This replaces the holder of the view before (a swipe round's).
   holdReload("view", () => false);
@@ -89,22 +91,25 @@ export function mountRound(data, env) {
     offline: Boolean(env.offline),
     dialog: round.dialog || [],
     glossary: spec.glossary,
+    question: qid => qById.get(qid),
+    available(q) {
+      const st = states();
+      if (qById.get(q.id) !== q || st.ghosts.has(q.id) || !isVisible(q, answers)) return [];
+      return q.options.filter(o => !st.removed.get(q.id)?.has(o.id));
+    },
     ui: s.ui,
     files: s.files,
-    // For ready answers (quick.js): the store, the round, and the flags kept beside the answers
-    // ({qid: {flag: "none" | "later", revisit?, note?}}).
-    store,
-    roundId: round.id,
-    get flags() {
-      return store.state(round.id).flags;
-    },
-    setFlag(qid, flag, extra = {}) {
-      const saving = store.saveFlag(round.id, qid, flag, extra);
-      syncAll();
-      return saving;
-    },
     set(qid, patch, { quiet = false } = {}) {
-      Object.assign(answers[qid], patch);
+      const a = answers[qid];
+      // The daemon reads the request for alternatives from note. Keep the
+      // independent note separate while that request is active.
+      if (patch.flag === "none" && a.flag !== "none") a.noteBeforeNone = a.note;
+      const undoNone = a.flag === "none" && "flag" in patch && patch.flag !== "none";
+      Object.assign(a, patch);
+      if (undoNone) {
+        a.note = a.noteBeforeNone || "";
+        delete a.noteBeforeNone;
+      }
       if (quiet) syncOne(qid);
       else syncAll();
       persist(qid);
@@ -112,7 +117,7 @@ export function mountRound(data, env) {
     openNote(qid) {
       s.ui.note.add(qid);
       syncOne(qid);
-      focusIn(qid, "textarea.note");
+      focusIn(qid, ".note-wrap textarea");
     },
     openOther(qid) {
       s.ui.other.add(qid);
@@ -169,7 +174,8 @@ export function mountRound(data, env) {
     },
     answerAgain(qid) {
       react.kept.delete(qid);
-      Object.assign(answers[qid], emptyAnswer(qById.get(qid)));
+      delete answers[qid].noteBeforeNone;
+      Object.assign(answers[qid], emptyAnswer(qById.get(qid)), { condition: "", revisit: "" });
       syncAll();
       persist(qid);
       card(qid)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -181,39 +187,63 @@ export function mountRound(data, env) {
     },
     applyRecommended(qid) {
       const q = qById.get(qid);
-      Object.assign(answers[qid], withRecommendation(q, answers[qid]), { flag: null });
-      syncAll();
-      persist(qid);
+      ctx.set(qid, { ...withRecommendation(q, answers[qid]), flag: null });
     },
     toggleFlag(qid, flag) {
       const a = answers[qid];
-      if (flag === "explain" && live && a.flag !== "explain") return ctx.ask(qid);
-      a.flag = a.flag === flag ? null : flag;
-      if (a.flag === "explain") s.ui.note.add(qid);
-      syncAll();
-      persist(qid);
-      if (a.flag === "explain") focusIn(qid, "textarea.note");
+      if (flag === "explain" && live) {
+        if (sendingAsks.has(qid)) return;
+        return s.ui.ask.has(qid) ? ctx.closeAsk(qid) : ctx.ask(qid);
+      }
+      const next = a.flag === flag ? null : flag;
+      if (next === "explain") s.ui.note.add(qid);
+      ctx.set(qid, { flag: next });
+      if (next === "explain") focusIn(qid, ".note-wrap textarea");
     },
     ask(qid) {
+      const selection = window.getSelection();
+      if (!s.ui.askDraft.get(qid) && selection?.rangeCount && !selection.isCollapsed &&
+          card(qid)?.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+        const phrase = selection.toString().trim().slice(0, 500);
+        if (phrase) s.ui.askDraft.set(qid, t("dlg.quote", phrase));
+      }
       s.ui.ask.add(qid);
       syncOne(qid);
       focusIn(qid, ".ask-input");
     },
     closeAsk(qid) {
+      if (sendingAsks.has(qid)) return;
       s.ui.ask.delete(qid);
       syncOne(qid);
+      focusIn(qid, ".q-explain");
     },
     async sendAsk(qid, text) {
+      if (sendingAsks.has(qid)) return;
+      sendingAsks.add(qid);
+      const form = card(qid)?.querySelector(".ask-box");
+      const lock = (busy) => {
+        if (!form) return;
+        form.setAttribute("aria-busy", String(busy));
+        for (const control of $$("button,textarea", form)) control.disabled = busy;
+      };
+      lock(true);
       try {
         const res = await askAgent(round.id, qid, text);
         if (!ctx.dialog.some((d) => d.id === res.id)) ctx.dialog = [...ctx.dialog, { id: res.id, qid, ask: text, seen: false, reply: null }];
         s.ui.ask.delete(qid);
         s.ui.askDraft.delete(qid);
-        answers[qid].flag = "explain";
+        // Asking for detail must not undo an explicit skip, delegation or deferral.
+        const pending = ctx.dialog.some((d) => d.qid === qid && !d.reply);
+        if (pending && !answers[qid].flag) {
+          answers[qid].flag = "explain";
+          persist(qid);
+        }
         syncAll();
-        persist(qid);
       } catch {
         toast(t("ask.offline"));
+      } finally {
+        sendingAsks.delete(qid);
+        lock(false);
       }
     },
     lightbox: (images, i, qid, opts = {}) => openLightbox(images, i, { ...opts, onAnnotate: env.offline ? undefined : (file) => ctx.attach(qid || null, file) }),
@@ -247,6 +277,8 @@ export function mountRound(data, env) {
 
   // One question's answer; a failure the store cannot retry (the round is finished) shows on the next state.
   function persist(qid) {
+    // Older pages also wrote a separate flag. It would override a later pick on submission.
+    if (store.state(round.id).flags[qid]) store.saveFlag(round.id, qid, null).catch(() => {});
     store.saveAnswer(round.id, qid, answers[qid]).catch(() => {});
   }
 
@@ -305,8 +337,40 @@ export function mountRound(data, env) {
     syncChrome();
   }
 
-  // A patch's new content: a changed question gets its card painted again, an added one gets a card. A card
-  // with the caret in it waits for the next view; answers stay as they are (the server marks the stale ones).
+  // Defer replacing the controls under the caret until focus leaves this card.
+  // Read the latest version then, even if several patches arrived meanwhile.
+  function afterEditing(e) {
+    const c = e.currentTarget;
+    if (c.contains(e.relatedTarget)) return;
+    queueMicrotask(() => {
+      if (!c.isConnected || c.contains(document.activeElement)) return;
+      refreshCard(c.dataset.qid);
+      syncOne(c.dataset.qid);
+    });
+  }
+  function refreshCard(qid) {
+    const c = card(qid);
+    if (!c) return;
+    const editingAsk = $(".thread", c)?.contains(document.activeElement);
+    if (!editingAsk && c.contains(document.activeElement)) {
+      c.addEventListener("focusout", afterEditing);
+      return;
+    }
+    c.removeEventListener("focusout", afterEditing);
+    const q = qById.get(qid);
+    const fresh = renderQuestion(q, Number($(".q-idx .n", c)?.textContent) || 1, ctx);
+    if (editingAsk) {
+      // Preserve the live textarea (including its caret and undo history)
+      // while refreshing every control that refers to the previous options.
+      for (const selector of [".q-head", ".q-content", ".actions"]) {
+        $(selector, c).replaceWith($(selector, fresh));
+      }
+    } else c.replaceChildren(...fresh.childNodes);
+    c.className = fresh.className;
+    itemSig.set(qid, JSON.stringify(q));
+  }
+
+  // A patch can add new cards and change the content of existing ones.
   function paintItems() {
     const before = spec.questions.map((q) => q.id);
     const { added, removed } = mergeItems(spec, react.view);
@@ -320,14 +384,7 @@ export function mountRound(data, env) {
       if (!answers[q.id]) answers[q.id] = { ...emptyAnswer(q), ...(store.state(round.id).answers?.[q.id] || {}) };
     }
     const changed = spec.questions.filter((q) => itemSig.has(q.id) && itemSig.get(q.id) !== JSON.stringify(q)).map((q) => q.id);
-    for (const qid of changed) {
-      const c = card(qid);
-      if (!c || c.contains(document.activeElement)) continue;
-      const fresh = renderQuestion(qById.get(qid), Number($(".q-idx .n", c)?.textContent) || 1, ctx);
-      c.replaceChildren(...fresh.childNodes);
-      c.className = fresh.className;
-      itemSig.set(qid, JSON.stringify(qById.get(qid)));
-    }
+    for (const qid of changed) refreshCard(qid);
     for (const qid of added) {
       if (card(qid)) continue;
       const q = qById.get(qid);
@@ -344,6 +401,7 @@ export function mountRound(data, env) {
     if (added.length || spec.questions.map((q) => q.id).join() !== before.join()) renderToc(spec, env.go);
   }
 
+  const finder = questionFinder({ spec, ctx, states, go: env.go });
   let panel = null;
   // The brief the agent wrote with a patch wins over the one the spec opened with.
   const briefOf = () => (Array.isArray(react.view?.brief) ? react.view.brief : spec.brief);
@@ -359,6 +417,8 @@ export function mountRound(data, env) {
     }
     panel?.setBrief(briefOf());
     paintCheck(st);
+    finder.sync();
+    ctx.syncPair?.();
     const left = p.total - p.resolved;
     syncToc(spec, answers, tracker?.get());
     const bar = $("#bar");
@@ -451,7 +511,7 @@ export function mountRound(data, env) {
   paintComment();
   document.body.classList.toggle("no-toc", spec.questions.length < 4);
   renderToc(spec, env.go);
-  renderBar(env, () => openCheck());
+  renderBar(env, openCheck, finder.open);
   const stopStatus = showSaving(store);
   tracker = trackCurrent(onCurrent);
   syncAll();
@@ -467,9 +527,11 @@ export function mountRound(data, env) {
     answers,
     ctx,
     card,
-    question: (qid) => qById.get(qid),
+    question: ctx.question,
+    activeSpec: () => liveSpec(states()),
     comment: () => s.comment,
     payload: (final) => ({ answers: final, comment: s.comment.trim(), attachments: s.commentFiles, elapsedSec: elapsed() }),
+    find: finder.open,
     current: () => tracker.get(),
     setCurrent: (qid) => tracker.set(qid),
     // New agent replies clear the "explain" mark: the user can now decide.
@@ -646,20 +708,21 @@ function keepScroll(id, cards) {
   };
 }
 
-function renderBar(env, openCheck) {
+function renderBar(env, openCheck, find) {
   const bar = $("#bar");
   bar.hidden = false;
   bar.replaceChildren(
     h(
       "div.bar-inner",
       {},
-      h("div.bar-status", {}, h("div.bar-count"), h("button.link-btn.bar-check", { type: "button", hidden: true, onclick: openCheck }), h("div.bar-segs", { role: "group", "aria-label": t("progress.label") }), h("div.bar-hint", {}, h("span.hint-keys", {}, t("progress.keys")), h("span.hint-touch", {}, t("progress.touch")), h("span.hint-ready", {}, t("progress.ready"))), h("div.bar-save", { role: "status", "aria-live": "polite" })),
+      h("div.bar-status", {}, h("button.bar-jump", { type: "button", title: t("jump.title"), "aria-label": t("jump.title"), "aria-haspopup": "dialog", onclick: find },
+        h("span", { html: icon("search") }), h("span.bar-count")), h("button.link-btn.bar-check", { type: "button", hidden: true, onclick: openCheck }), h("div.bar-segs", { role: "group", "aria-label": t("progress.label") }), h("div.bar-hint", {}, h("span.hint-keys", {}, t("progress.keys")), h("span.hint-touch", {}, t("progress.touch")), h("span.hint-ready", {}, t("progress.ready"))), h("div.bar-save", { role: "status", "aria-live": "polite" })),
       h(
         "div.bar-actions",
         {},
         // A phone has room for one word; the button keeps its full name for a screen reader there.
-        h("button.btn.ghost.bar-cancel", { type: "button", "aria-label": t("bar.cancel"), onclick: env.cancel }, h("span.long", {}, t("bar.cancel")), h("span.short", {}, t("bar.cancelShort"))),
-        h("button.btn.ghost.bar-next", { type: "button", title: t("bar.nextTitle"), html: `${t("bar.next")}${icon("down")}`, onclick: env.nextOpen }),
+        h("button.btn.ghost.bar-cancel", { type: "button", "aria-label": t("bar.cancel"), onclick: env.cancel }, h("span.long", {}, t("bar.cancel")), h("span.short", { html: icon("x") })),
+        h("button.btn.ghost.bar-next", { type: "button", title: t("bar.nextTitle"), "aria-label": t("bar.nextTitle"), html: `<span>${t("bar.next")}</span>${icon("down")}`, onclick: env.nextOpen }),
         h("button.btn.primary.bar-done", { type: "button", title: t("bar.doneTitle"), html: `${t("bar.done")}<kbd>${shortcut("⌘↵")}</kbd>`, onclick: env.submit }),
       ),
     ),

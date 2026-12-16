@@ -49,6 +49,7 @@ test("a reply that carries a patch lists under it what it changed", async ({ pag
   await expect(list).toContainText("This reply changed", { timeout: 10_000 });
   await expect(list.locator("li.op-replace")).toContainText("Which database?");
   await expect(list.locator("li.op-remove")).toContainText("Which pages come first?");
+  await expect(card(page, "db").locator(".ask-log")).not.toContainText("false", { timeout: 1000 });
   // The patch itself took effect.
   await expect(card(page, "tabs")).toHaveClass(/st-ghost/);
 });
@@ -77,4 +78,44 @@ test("without a live agent 'none' stays a flag in the answers", async ({ page })
   });
   expect(a.flag).toBe("none");
   await expect(opt(page, "db", "pg")).toHaveAttribute("aria-checked", "false");
+});
+
+test("a highlighted phrase is quoted, replies leave a follow-up intact, and search finds them", async ({ page }) => {
+  const id = await d.open(spec(), { live: true });
+  await openRound(page, d, id);
+  const db = card(page, "db");
+  await db.locator(".opt-then").first().evaluate(el => window.getSelection().selectAllChildren(el));
+  const help = db.locator(".q-explain");
+  await help.click();
+  const input = db.locator(".ask-input");
+  await expect(input).toHaveValue(/Runs in a container/);
+  await input.press("Control+Enter");
+  const ask = await takeKind(id, "ask");
+  expect(JSON.stringify(ask.payload)).toContain("Runs in a container");
+  await expect(input).toHaveCount(0);
+  await help.click();
+  await input.fill("Follow-up");
+  await d.explain(id, "db", "The package includes the runtime.");
+  await expect(db.locator(".msg.agent")).toContainText("runtime");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Follow-up");
+  await input.press("Escape");
+  await page.locator(".bar-jump").click();
+  await page.locator('[data-filter="chat"]').click();
+  await page.locator(".jump-query").fill("runtime");
+  await expect(page.locator(".jump-item")).toHaveCount(1);
+  await expect(page.locator(".jump-item")).toContainText("runtime");
+});
+
+test("a preset asks once without changing the saved choice", async ({ page }) => {
+  const id = await d.open(spec(), { live: true });
+  await openRound(page, d, id);
+  await opt(page, "db", "pg").click();
+  const db = card(page, "db");
+  await db.locator(".q-explain").click();
+  await db.getByRole("button", { name: "Give an example" }).click();
+  const request = await takeKind(id, "ask");
+  expect(JSON.stringify(request.payload)).toContain("concrete example");
+  await expect(db.locator(".msg.me")).toHaveCount(1);
+  await expect(opt(page, "db", "pg")).toHaveAttribute("aria-checked", "true");
 });

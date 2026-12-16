@@ -157,3 +157,142 @@ test("Own option and a note sit in the row under the question, not behind More, 
   expect(a.note).toBe("Because of the pilot.");
   expect(await serverAnswer(d, id, "mode")).toBeTruthy();
 });
+
+test("Yes, but keeps the whole answer across a reload", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await opt(page, "db", "pg").click();
+  await c.locator('[data-act="note"]').click();
+  await c.locator(".note-wrap textarea").fill("Retain the backups.");
+  await openMoreActions(c);
+  await c.locator('[data-quick="yes"]').click();
+  await c.locator(".quick-input").fill("only in staging");
+  await c.locator(".quick-save").click();
+  await expect(page.locator(".bar-save")).toHaveAttribute("data-status", "saved");
+  await page.reload();
+  await expect(c.locator(".quick-state")).toContainText("only in staging");
+  await expect(c.locator(".note-wrap textarea")).toHaveValue("Retain the backups.", { timeout: 1500 });
+});
+
+test("replacing Later with a pick also replaces it in the agent's result", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await openMoreActions(c);
+  await c.locator('[data-quick="later"]').click();
+  await c.locator(".quick-input").fill("next week");
+  await c.locator(".quick-save").click();
+  await opt(page, "db", "sqlite").click();
+  await page.locator(".bar-done").click();
+  await page.locator("#overlay .btn.primary").click();
+  await expect(page.locator(".done-view")).toBeVisible();
+  expect((await d.round(id)).result.answers.db).toEqual({ selected: ["sqlite"] });
+});
+
+test("compare a different pair and choose on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const s = rich();
+  s.questions[0].options.push({ id: "duck", label: "DuckDB", then: "For analysis.", metrics: { Size: "5 MB" } });
+  const id = await d.open(s);
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await c.locator(".option-compare").click();
+  const panel = page.getByRole("dialog");
+  await panel.getByLabel("Right option").selectOption("duck");
+  await expect(panel).toContainText("For analysis.");
+  await expect(panel).toContainText("5 MB");
+  await expect(panel).toContainText("measured");
+  expect(await panel.locator(".pair-heads").evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await panel.getByRole("button", { name: /Choose.*DuckDB/ }).click();
+  await expect(panel).toBeHidden();
+  await expect(opt(page, "db", "duck")).toHaveAttribute("aria-checked", "true");
+  expect((await serverAnswer(d, id, "db")).selected).toEqual(["duck"]);
+});
+
+test("a live change invalidates a comparison without sending an outdated choice", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  await card(page, "db").locator(".option-compare").click();
+  await expect(page.locator(".pair")).toBeVisible();
+  await d.patch(id, { set: { id: "db", title: "Which test database?" } }, { reason: "Test only" });
+  await expect(page.locator(".pair")).toBeHidden();
+  await expect(card(page, "db").locator(".q-title")).toHaveText("Which test database?");
+  expect((await d.answers(id)).db).toBeUndefined();
+});
+
+test("search jumps to a note, filters to unresolved decisions, and ignores a ghost", async ({ page }) => {
+  const id = await d.open(spec());
+  await openRound(page, d, id);
+  await opt(page, "db", "pg").click();
+  await card(page, "db").locator('[data-act="note"]').click();
+  await card(page, "db").locator(".note-wrap textarea").fill("Keep backups");
+  await page.keyboard.press("Control+k");
+  const search = page.locator(".jump-query");
+  await expect(search).toBeFocused();
+  await search.fill("BACKUPS");
+  await expect(page.locator(".jump-item")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(card(page, "db")).toBeFocused();
+  await page.locator(".bar-count").click();
+  await page.locator('[data-filter="open"]').click();
+  await expect(page.locator(".jump-item")).toHaveCount(2);
+  await d.patch(id, { ghost: "tabs" }, { reason: "Out of scope" });
+  await expect(page.locator(".jump-item")).toHaveCount(1);
+  await page.locator(".jump-item").click();
+  await expect(card(page, "name")).toBeFocused();
+});
+
+test("without live replies the help icon marks an explanation request for submission", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await c.locator(".q-explain").click();
+  await expect(c.locator(".ask-later")).toBeVisible();
+  await expect(c.locator(".note-wrap textarea")).toBeFocused();
+  await c.locator(".note-wrap textarea").fill("Explain container costs");
+  await page.locator(".bar-done").click();
+  await page.locator("#overlay .btn.primary").click();
+  await expect(page.locator(".done-view")).toBeVisible();
+  expect((await d.round(id)).result.answers.db).toMatchObject({ flag: "explain", note: "Explain container costs" });
+});
+
+test("taking back None drops its reason and keeps an independent note", async ({ page }) => {
+  const id = await d.open(rich());
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await c.locator('[data-act="note"]').click();
+  await c.locator("textarea.note").fill("Keep backups");
+  await openMoreActions(c);
+  await c.locator('[data-quick="none"]').click();
+  await c.locator(".quick-input").fill("Try another database");
+  await c.locator(".quick-save").click();
+  await expect(page.locator(".bar-save")).toHaveAttribute("data-status", "saved");
+  await page.reload();
+  await c.locator(".quick-state").click();
+  await expect(c.locator(".quick-input")).toHaveValue("Try another database");
+  await c.locator(".quick-undo").click();
+  await opt(page, "db", "pg").click();
+  await page.locator(".bar-done").click();
+  await page.locator("#overlay .btn.primary").click();
+  await expect(page.locator(".done-view")).toBeVisible();
+  expect((await d.round(id)).result.answers.db).toEqual({ selected: ["pg"], note: "Keep backups" });
+});
+
+test("comparison opens the latest options after a patch while writing a question", async ({ page }) => {
+  const id = await d.open(rich(), { live: true });
+  await openRound(page, d, id);
+  const c = card(page, "db");
+  await c.locator(".q-explain").click();
+  await c.locator(".ask-input").fill("What about backups?");
+  const original = await c.locator(".ask-input").elementHandle();
+  await d.patch(id, { set: { id: "db", title: "Production database?" } }, { reason: "New scope" });
+  await expect(c.locator(".q-state")).toContainText("Changed");
+  await expect(c.locator(".q-title")).toHaveText("Production database?", { timeout: 1000 });
+  expect(await original.evaluate(el => el === document.activeElement)).toBe(true);
+  await c.locator(".option-compare").click();
+  await expect(page.locator(".pair-title")).toContainText("Production database?", { timeout: 1500 });
+  await page.keyboard.press("Escape");
+  await expect(c.locator(".q-title")).toHaveText("Production database?");
+  await expect(c.locator(".ask-input")).toHaveValue("What about backups?");
+});

@@ -59,17 +59,139 @@ test("backspace takes the last answer back", async ({ page }) => {
   await expect(front(page)).toContainText("Dark mode first?");
 });
 
-test("on a phone the card fits the screen and the thumb buttons answer", async ({ page }) => {
+test("the card's question button sends a default explanation or a custom question", async ({ page }) => {
+  const id = await open(page);
+  const explain = front(page).getByRole("button", { name: "Ask about this card" });
+  await expect(explain).toHaveAttribute("title", "Ask about this card");
+  await explain.focus();
+  await page.keyboard.press("Enter");
+  await expect(explain).toHaveAttribute("aria-expanded", "true");
+  await front(page).getByRole("button", { name: "Explain this card" }).click();
+  await expect(front(page).getByText("Waiting for the agent…")).toBeVisible();
+  await expect.poll(async () => (await d.round(id)).dialog.map(({ qid, ask }) => ({ qid, ask })))
+    .toEqual([{ qid: "c1", ask: "" }]);
+  const [{ id: askId }] = (await d.round(id)).dialog;
+  await d.explain(id, "c1", "Dark mode is the first theme in this proposal.", { askId });
+  await expect(front(page).getByText("Dark mode is the first theme in this proposal.")).toBeVisible();
+
+  await page.keyboard.press("ArrowDown");
+  const field = front(page).getByRole("textbox", { name: "Your question" });
+  await expect(field).toBeFocused();
+  await field.fill("Will both themes ship eventually?");
+  await expect(front(page).getByRole("button", { name: "Send question" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await d.round(id)).dialog[1]?.ask).toBe("Will both themes ship eventually?");
+  expect((await d.round(id)).swipe.answers).toEqual({});
+});
+
+test("on a phone history edits a specific saved answer from the end of the deck", async ({ page }) => {
+  await page.setViewportSize(MOBILE);
+  const id = await open(page);
+  const target = await front(page).getByRole("button", { name: "Ask about this card" }).boundingBox();
+  expect(target.width).toBeGreaterThanOrEqual(40);
+  expect(target.height).toBeGreaterThanOrEqual(40);
+  for (const [key, next] of [["ArrowRight", "c2"], ["ArrowLeft", "c3"]]) {
+    await page.keyboard.press(key);
+    await expect(front(page)).toHaveAttribute("data-card", next);
+  }
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator(".sw-end")).toBeVisible();
+  const history = page.getByRole("button", { name: /Review answers/ });
+  await history.click();
+  const modal = page.getByRole("dialog", { name: "Review answers" });
+  await expect(modal.getByRole("listitem")).toHaveCount(3);
+  await expect(modal.getByRole("listitem").first()).toContainText("Offline support?");
+  const edit = modal.getByRole("button", { name: /Dark mode first.*Ship dark/ });
+  await edit.click();
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  await expect(front(page).getByText("Current answer")).toBeVisible();
+  await front(page).getByRole("button", { name: "Cancel edit" }).click();
+  await expect(page.locator(".sw-end")).toBeVisible();
+  expect((await d.round(id)).swipe.answers.c1.side).toBe("right");
+
+  const payloads = [];
+  await page.route(`**/api/rounds/${id}/swipe`, (route) => {
+    payloads.push(route.request().postDataJSON());
+    return payloads.length === 1 ? route.abort() : route.continue();
+  });
+  await history.click();
+  await edit.click();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByText("No connection to the agent: the answer wasn't saved")).toBeVisible();
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  expect((await d.round(id)).swipe.answers.c1.side).toBe("right");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".sw-end")).toBeVisible();
+  await expect.poll(async () => Object.fromEntries(Object.entries((await d.round(id)).swipe.answers).map(([card, a]) => [card, a.side])))
+    .toEqual({ c1: "left", c2: "left", c3: "skip" });
+  expect(payloads).toEqual([
+    expect.objectContaining({ card: "c1", side: "left" }),
+    expect.objectContaining({ card: "c1", side: "left" }),
+  ]);
+});
+
+test("interrupted question and answer drafts keep their card and survive reload", async ({ page }) => {
+  const id = await open(page);
+  const ask = front(page).getByRole("textbox", { name: "Your question" });
+  await page.keyboard.press("ArrowDown");
+  await ask.fill("Does the dark theme use the same palette?");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await page.keyboard.press("ArrowDown");
+  await expect(ask).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "own answer", exact: true }).click();
+  const own = front(page).getByRole("textbox", { name: "own answer" });
+  await own.fill("Send a digest every two weeks.");
+
+  await page.getByRole("button", { name: /Review answers/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Dark mode first/ }).click();
+  await expect(ask).toHaveValue("Does the dark theme use the same palette?");
+  await page.reload();
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  await expect(ask).toHaveValue("Does the dark theme use the same palette?");
+  await front(page).getByRole("button", { name: "Cancel edit" }).click();
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await expect(own).toHaveValue("Send a digest every two weeks.");
+  expect((await d.round(id)).swipe.answers.c1.side).toBe("right");
+});
+
+test("Finish does not count the saved answer being edited as unanswered", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await page.getByRole("button", { name: /Review answers/ }).click();
+  await page.getByRole("dialog", { name: "Review answers" }).getByRole("button", { name: /Dark mode first/ }).click();
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  await page.getByRole("button", { name: /Enough, build the brief/ }).click();
+  await expect(page.getByRole("dialog", { name: "Finish the interview?" })).toContainText("1 answered, 2 cards left unanswered.");
+});
+
+test("on a phone choices stay on the card and the remaining actions have labels", async ({ page }) => {
   await page.setViewportSize(MOBILE);
   await open(page);
   const box = await front(page).boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(MOBILE.width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(MOBILE.width);
-  await page.locator(".sw-key.right").click();
+  const keys = page.locator(".sw-keys");
+  await expect(keys.getByRole("button")).toHaveCount(3);
+  for (const action of ["skip", "own answer", "undo"]) {
+    await expect(keys.getByRole("button", { name: action }).getByText(action)).toBeVisible();
+  }
+  await front(page).getByRole("button", { name: /Ship dark/ }).click();
   await expect(front(page)).toContainText("Weekly digest?");
-  await page.locator(".sw-key.left").click();
+  await front(page).getByRole("button", { name: /No digest/ }).click();
   await expect(front(page)).toContainText("Offline support?");
+  await keys.getByRole("button", { name: "undo" }).click();
+  await expect(front(page)).toContainText("Weekly digest?");
+  await front(page).getByRole("button", { name: /No digest/ }).click();
+  await expect(front(page)).toContainText("Offline support?");
+  await keys.getByRole("button", { name: "own answer" }).click();
+  await expect(front(page).getByRole("textbox", { name: "own answer" })).toBeVisible();
+  await keys.getByRole("button", { name: "skip" }).click();
+  await expect(page.locator(".sw-end")).toBeVisible();
 });
 
 test("the brief is on the page and the end screen is reached after the last card", async ({ page }) => {

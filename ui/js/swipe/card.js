@@ -26,9 +26,11 @@ export function backCard(c, depth, arrived) {
 export function frontCard(s, c) {
   const replies = s.dialog.filter((d) => d.qid === c.id);
   const waitingReply = replies.some((d) => !d.reply);
+  const asking = s.asking === c.id;
+  const editing = s.editing?.id === c.id ? s.answers()[c.id] : null;
   const card = h(
     `article.sw-card.front${c.stakes === "high" ? ".high" : ""}`,
-    { dataset: { card: c.id }, tabindex: "-1" },
+    { dataset: { card: c.id, ...(editing ? { edit: editing.side } : {}) }, tabindex: "-1", "aria-labelledby": "sw-card-title" },
     h("div.sw-stamp.l", {}, c.left.label),
     h("div.sw-stamp.r", {}, c.right.label),
     h("div.sw-stamp.u", {}, t("sw.skipped")),
@@ -43,15 +45,26 @@ export function frontCard(s, c) {
         h("span.sw-left-n", {}, t("sw.leftN", s.queue().length)),
       ),
       fromLine(s, c),
-      h("h2.sw-q", { html: inline(s, c.title) }),
+      h("div.sw-question-head", {},
+        h("h2.sw-q", { id: "sw-card-title", html: inline(s, c.title) }),
+        s.round.live && h("button.icon-btn.sw-explain-btn", {
+          type: "button", title: t("sw.explainTitle"), "aria-label": t("sw.explainTitle"),
+          "aria-expanded": String(asking), "aria-controls": asking ? "sw-ask-question" : null,
+          onclick: () => s.openAsk(), html: icon("help"),
+        }),
+      ),
+      editing && h("div.sw-edit-bar", {},
+        h("div.sw-edit-copy", {}, h("span", {}, t("sw.editingAnswer")), h("strong", {}, answerText(c, editing))),
+        h("button.btn.ghost.sm.sw-edit-cancel", { type: "button", onclick: () => s.closeEdit() }, t("sw.cancelEdit")),
+      ),
+      asking && askBox(s, c),
+      replies.filter((d) => d.reply).map((d) => explainBox(s, d)),
+      waitingReply && h("div.sw-explain.wait", { role: "status" }, h("span.sw-dots", { "aria-hidden": "true" }, h("i"), h("i"), h("i")), t("sw.explaining")),
       c.tldr && h("div.sw-tldr.rich", { html: md(c.tldr, s.deck.glossary) }),
       c.body && h("div.sw-body.rich", { html: md(c.body, s.deck.glossary) }),
       facetsBox(s, c),
       // No `canMark` in this context: pictures on a card zoom, they have no mark-up mode here.
       renderMedia(c, s.media, c.id),
-      replies.filter((d) => d.reply).map((d) => explainBox(s, d)),
-      waitingReply && h("div.sw-explain.wait", {}, h("span.sw-dots", {}, h("i"), h("i"), h("i")), t("sw.explaining")),
-      s.asking === c.id && askBox(s, c),
       h("div.sw-sides", {}, sideTile(s, c, "left"), sideTile(s, c, "right")),
       s.writing === c.id
         ? ownBox(s, c)
@@ -116,30 +129,36 @@ function explainBox(s, d) {
 }
 
 function askBox(s, c) {
+  const sending = s.askSending.has(c.id);
+  const send = () => s.sendAsk(c.id, input.value);
+  const label = () => t(sending ? "sw.askSending" : input.value.trim() ? "sw.askSend" : "sw.askDefault");
   const input = h("textarea.sw-ask-input", {
     rows: 2,
+    maxlength: 4000,
     placeholder: t("sw.askPlaceholder"),
-    oninput: () => ((s.askDraft = input.value), s.persist()),
+    "aria-label": t("sw.askField"),
+    oninput: () => {
+      s.saveDraft(c.id, "ask", input.value);
+      button.textContent = label();
+    },
   });
-  input.value = s.askDraft;
-  const send = () => s.sendAsk(c.id, input.value.trim());
+  input.value = s.draft(c.id, "ask");
+  const button = h("button.btn.primary.sm.sw-ask-send", { type: "submit", "aria-disabled": String(sending) }, label());
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       send();
-    } else if (e.key === "Escape") {
+    } else if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
       e.stopPropagation();
-      s.asking = null;
-      s.paint();
+      s.closeComposer("ask");
     }
   });
-  requestAnimationFrame(() => input.focus());
   return h(
-    "div.sw-ask",
-    {},
+    "form.sw-ask.sw-ask-question",
+    { id: "sw-ask-question", onsubmit: (e) => { e.preventDefault(); send(); } },
+    h("div.sw-ask-row", {}, button, h("span.sw-ask-hint", {}, t("sw.askHint"))),
     input,
-    h("div.sw-ask-row", {}, h("span.sw-ask-hint", {}, t("sw.askHint")), h("button.btn.primary.sm", { type: "button", onclick: send }, t("sw.askSend"))),
   );
 }
 
@@ -149,9 +168,12 @@ function ownBox(s, c) {
     rows: 2,
     maxlength: 2000,
     placeholder: t("sw.ownPlaceholder"),
-    oninput: () => ((s.ownDraft = input.value), s.persist()),
+    "aria-label": t("sw.keyOwn"),
+    oninput: () => s.saveDraft(c.id, "own", input.value),
   });
-  input.value = s.ownDraft;
+  const draft = s.draft(c.id, "own");
+  const current = s.editing?.id === c.id ? s.answers()[c.id] : null;
+  input.value = draft || (current?.side === "own" ? current.text : "");
   const send = () => {
     const text = input.value.trim();
     if (!text) return input.focus();
@@ -161,14 +183,12 @@ function ownBox(s, c) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       send();
-    } else if (e.key === "Escape") {
+    } else if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
       e.stopPropagation();
-      s.writing = null;
-      s.paint();
+      s.closeComposer("own");
     }
   });
-  requestAnimationFrame(() => input.focus());
   return h(
     "div.sw-ask.sw-own-box",
     {},
@@ -181,7 +201,7 @@ function ownBox(s, c) {
 function bindDrag(s, card) {
   let start = null;
   card.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.target.closest("button, a, textarea, input, .media-stop, .sw-explain, .sw-facets")) return;
+    if (e.button !== 0 || e.target.closest("button, a, textarea, input, .media-stop, .sw-ask, .sw-explain, .sw-facets, .sw-edit-bar")) return;
     start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     card.setPointerCapture(e.pointerId);
     card.classList.add("dragging");

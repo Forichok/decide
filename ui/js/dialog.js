@@ -9,19 +9,29 @@ import { autosize } from "./inputs.js";
 import { changesOf } from "./logic.js";
 
 export function renderThread(q, ctx) {
-  return ctx.live ? h("div.thread", { hidden: true, "aria-live": "polite" }) : null;
+  if (!ctx.live) return h("p.ask-later", { hidden: true, role: "status" }, t("dlg.later"));
+  return h("div.thread", { id: `thread-${q.id}`, hidden: true }, h("div.ask-log", { "aria-live": "polite" }));
 }
 
 export function syncThread(card, q, ctx) {
   const box = $(".thread", card);
-  if (!box) return;
+  if (!box) {
+    $(".ask-later", card).hidden = ctx.answers[q.id].flag !== "explain";
+    return;
+  }
   const items = ctx.dialog.filter((d) => d.qid === q.id);
   const composing = ctx.ui.ask.has(q.id);
   box.hidden = !items.length && !composing;
-  const key = JSON.stringify([items.map((d) => [d.id, d.seen, d.repliedAt || 0]), composing]);
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  box.replaceChildren(...items.flatMap((d) => entry(d, q, ctx)), composing ? composer(q, ctx) : "");
+  // An incoming message must not replace the textarea or move the caret.
+  const log = $(".ask-log", box);
+  const key = JSON.stringify(items.map((d) => [d.id, d.seen, d.repliedAt || 0, Boolean(d.reply)]));
+  if (log.dataset.key !== key) {
+    log.dataset.key = key;
+    log.replaceChildren(...items.flatMap((d) => entry(d, q, ctx)).filter(Boolean));
+  }
+  const form = $(".ask-box", box);
+  if (!composing) form?.remove();
+  else if (!form) box.append(composer(q, ctx));
 }
 
 function entry(d, q, ctx) {
@@ -58,16 +68,16 @@ function changesList(reply) {
 }
 
 function composer(q, ctx) {
-  const send = () => ctx.sendAsk(q.id, ta.value.trim());
+  const send = (text = ta.value.trim()) => ctx.sendAsk(q.id, text);
   const ta = h("textarea.note.ask-input", {
-    rows: "2",
-    placeholder: t("dlg.placeholder"),
-    "aria-label": t("dlg.label"),
-    oninput: (e) => {
-      autosize(e.target);
-      ctx.ui.askDraft.set(q.id, e.target.value);
+    rows: "2", maxlength: 4000, placeholder: t("dlg.placeholder"), "aria-label": t("dlg.label"),
+    oninput: () => {
+      autosize(ta);
+      ctx.ui.askDraft.set(q.id, ta.value);
+      sync();
     },
     onkeydown: (e) => {
+      if (e.isComposing) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
         e.stopPropagation();
@@ -76,18 +86,22 @@ function composer(q, ctx) {
     },
   });
   ta.value = ctx.ui.askDraft.get(q.id) || "";
-  return h(
-    "div.ask-box",
-    {},
-    ta,
-    h(
-      "div.ask-row",
-      {},
-      h("p.ask-hint", {}, t("dlg.hint")),
-      h("button.btn.ghost.sm", { type: "button", onclick: () => ctx.closeAsk(q.id) }, t("common.cancel")),
-      h("button.btn.primary.sm", { type: "button", html: `${t("dlg.ask")}${icon("arrow")}`, onclick: send }),
-    ),
+  const submit = h("button.btn.primary.sm", { type: "button", onclick: () => send() });
+  const prompts = h("div.ask-prompts", {},
+    ["example", q.options.length >= 2 ? "difference" : "outcome"].map((kind) =>
+      h("button.chip", { type: "button", title: t(`dlg.${kind}Ask`), onclick: () => send(t(`dlg.${kind}Ask`)) }, t(`dlg.${kind}`))),
   );
+  function sync() {
+    const own = Boolean(ta.value.trim());
+    prompts.hidden = own;
+    submit.replaceChildren(t(own ? "dlg.ask" : "dlg.simple"), h("span", { html: icon("arrow") }));
+  }
+  sync();
+  requestAnimationFrame(() => autosize(ta));
+  return h("div.ask-box", {}, ta, h("div.ask-row", {},
+    prompts, h("span.spacer"),
+    h("button.btn.ghost.sm", { type: "button", onclick: () => ctx.closeAsk(q.id) }, t("common.cancel")), submit,
+  ), h("p.ask-hint", {}, t("dlg.hint")));
 }
 
 // The round conversation uses the same markdown and media as per-item explanations, without a qid.

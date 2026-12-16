@@ -9,13 +9,16 @@ import { startDecide } from "./helpers.mjs";
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 
-// The dialog confirms the verdict the bar's button named; the other two wait behind "Another verdict".
+// The bar suggests one verdict. Confirmation always offers all three.
 const pickVerdict = async (page, verdict) => {
   const modal = page.locator(".cr-verdict");
-  const change = modal.locator(".cr-verdict-change");
-  if (await change.isVisible()) await change.click();
   await modal.locator(`.cr-seg [data-verdict="${verdict}"]`).click();
 };
+async function openReport(page, key) {
+  const button = page.locator(`.cr-report-link[data-panel="${key}"]`);
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
 const lines = (n, over = {}) => `${Array.from({ length: n }, (_, i) => over[i + 1] ?? `line ${i + 1}`).join("\n")}\n`;
 
 const testFile = (names) =>
@@ -107,6 +110,7 @@ test("a review: overview, a chapter, a comment of each kind, a question, the ver
   // ---- the overview
   const overview = page.locator("#cr-overview");
   await expect(page.locator("h1.cr-title")).toHaveText("The fixture change");
+  await expect(page).toHaveTitle("The fixture change — decide", { timeout: 1000 });
   await expect(overview).toContainText("Two lines of a.mjs are rewritten");
   await expect(page.locator(".cr-meta")).toContainText("5 files");
   await expect(overview.locator(".cr-mechanical-account")).toContainText("0% of the change.");
@@ -117,6 +121,7 @@ test("a review: overview, a chapter, a comment of each kind, a question, the ver
   await expect(page.locator(".cr-rail-item")).toHaveCount(5); // overview, two chapters, mechanical, the rest
 
   // ---- a risk jumps to its chapter
+  await openReport(page, "risks");
   await overview.locator("button.cr-risk").click();
   const top = page.locator("#cr-ch-top");
   await expect(top).toBeInViewport();
@@ -181,7 +186,8 @@ test("a review: overview, a chapter, a comment of each kind, a question, the ver
   await expect(page.locator('details.cr-fold[data-stop="rest"] .cr-count')).toHaveText("1");
 
   // ---- the verdict: approving warns about the check that never ran, the open "fix" and the unread chapter
-  await bar.locator('[data-verdict="approve"]').click();
+  await bar.locator('[data-verdict="return"]').click();
+  await pickVerdict(page, "approve");
   const modal = page.locator(".cr-verdict");
   await expect(modal.locator('.cr-alert[data-alert="checks"]')).toContainText("Checks not run: 1.");
   await expect(modal.locator('.cr-alert[data-alert="fix"]')).toBeVisible();
@@ -232,6 +238,7 @@ test("a review with key places: the rest is folded and opens by the gap, the hun
   await expect(page.locator("#cr-overview .cr-how")).toContainText("1 place");
 
   await expect(page.locator("#cr-overview .cr-risk")).toContainText("The loop.");
+  await openReport(page, "risks");
   await page.locator("#cr-overview button.cr-risk").click();
   await expect(page.locator("#cr-ch-core tr.cr-place")).toBeInViewport();
 
@@ -258,6 +265,7 @@ test("a review with key places: the rest is folded and opens by the gap, the hun
   await expect(coded.locator(".tk-s")).toHaveText('"x"');
   await expect(coded.locator(".tk-c")).toHaveText("// why");
   await expect(core.locator(".cr-places button")).toHaveCount(1);
+  await core.locator(".cr-places summary").click();
   await core.locator(".cr-places button").click();
   await expect(big.locator("tr.cr-place")).toBeInViewport();
 
@@ -381,7 +389,7 @@ for (const [narrow, theme] of [[false, "light"], [true, "light"], [true, "dark"]
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(menu).toBeFocused();
     await menu.press("Space");
-    await page.locator("#cr-overview .cr-how").click();
+    await page.locator("#cr-overview .cr-lead").click();
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".cr-chapters-menu")).toBeHidden();
     await menu.click();
@@ -404,11 +412,14 @@ for (const [narrow, theme] of [[false, "light"], [true, "light"], [true, "dark"]
   await expect.poll(() => target.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
   await expect.poll(() => target.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(100);
   await page.waitForTimeout(600);
-  expect(await target.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(100);
+  const settled = await target.evaluate((el) => el.getBoundingClientRect().top);
+  expect(settled).toBeGreaterThanOrEqual(0);
+  expect(settled).toBeLessThan(100);
   await page.keyboard.press("j");
   await expect(page.locator("#cr-ch-c7")).toBeInViewport();
   await page.keyboard.press("k");
   await expect(target).toBeInViewport();
+  await target.locator(".cr-places summary").click();
   await target.locator(".cr-places button").click();
   await expect(target.locator("tr.cr-place")).toBeInViewport();
   if (narrow) await menu.click();
@@ -461,6 +472,7 @@ test("a far key-place jump settles after earlier chapters load", async ({ page }
     await route.continue();
   });
   await page.goto(`${d.origin}/?lang=en#r=${opened.id}`);
+  await openReport(page, "risks");
   await page.locator("#cr-overview button.cr-risk").filter({ hasText: "Risk 6" }).click();
   const row = page.locator("#cr-ch-c6 tr.cr-place");
   await expect(row).toBeInViewport();
@@ -499,7 +511,7 @@ async function exposeChangedRows(page, host) {
 test('coverage distinguishes hidden, partial and opened pieces, survives reload and warns on approval', async ({ page }) => {
   const opened = await d.must('POST', '/api/rounds', { project: d.project, spec: GUIDE, mode: 'review', open: false, head: 'guide' });
   await page.goto(opened.url.replace("/#", "/?lang=en#"));
-  await page.locator('#cr-overview button.cr-risk').click();
+  await page.locator('#cr-overview .cr-route').click();
   const big = page.locator('.cr-hunk').filter({ has: page.locator('.cr-path:text-is("lib/big.mjs")') });
   await expect(big).toBeInViewport();
   await expect.poll(async () => (await d.round(opened.id)).review.coverage).toEqual({ h2: 'part' });
@@ -540,7 +552,7 @@ test('coverage distinguishes hidden, partial and opened pieces, survives reload 
   await expect(files).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(files).toHaveCount(0);
-  await page.locator('#cr-overview button.cr-risk').click();
+  await page.locator('#cr-overview .cr-route').click();
   await big.getByRole('button', { name: 'Whole file', exact: true }).click();
   await exposeChangedRows(page, big);
   await expect.poll(async () => (await d.round(opened.id)).review.coverage.h2).toBe('opened');
@@ -580,7 +592,7 @@ test('requesting the whole diff does not count rows that have not unfolded yet',
   });
   try {
     await page.goto(`${d.origin}/?lang=en#r=${opened.id}`);
-    await page.locator('#cr-overview button.cr-risk').click();
+    await page.locator('#cr-overview .cr-route').click();
     await expect.poll(async () => (await d.round(opened.id)).review.coverage.h2).toBe('part');
     await page.locator('.cr-full').click();
     const big = page.locator('.cr-hunk').filter({ has: page.locator('.cr-path:text-is("lib/big.mjs")') });
@@ -597,7 +609,9 @@ test('requesting the whole diff does not count rows that have not unfolded yet',
 
 
 test('approval coverage warnings bound groups and file names in both languages', async ({ page }) => {
-  const spec = { ...TALL, chapters: TALL.chapters.slice(0, 7), mechanical: [{ title: 'Generated', hunks: ['chapter-7/'] }], mechanicalWhy: 'Generated files.' };
+  // Explicitly fold the changes to test a wholly unseen group. The first diff otherwise opens in view.
+  const chapters = TALL.chapters.slice(0, 7).map(c => ({ ...c, focus: [], skim: 'Generated output.' }));
+  const spec = { ...TALL, chapters, mechanical: [{ title: 'Generated', hunks: ['chapter-7/'] }], mechanicalWhy: 'Generated files.' };
   const opened = await d.must('POST', '/api/rounds', { project: d.project, spec, mode: 'review', open: false, head: 'tall' });
   for (const lang of ['en', 'ru']) {
     await page.goto(`${d.origin}/?lang=${lang}#r=${opened.id}`);
@@ -652,18 +666,23 @@ test('owner overview: decisions, risk checks, acceptance and persisted answers',
   await expect(page.locator('[data-alert="decisions"]')).toContainText('1 decision not answered');
   await expect(page.locator('.cr-verdict .modal-actions .primary')).toBeEnabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await openReport(page, "decisions");
   await overview.getByRole('button', { name: 'Use digit', exact: true }).click();
   await expect(overview.getByRole('button', { name: 'Use digit', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await overview.getByRole('button', { name: 'Go to place', exact: true }).click();
   await expect(page.locator('tr.cr-place').getByRole('button', { name: 'Use digit', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
+  await openReport(page, "decisions");
   await expect(overview.getByRole('button', { name: 'Use digit', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('.cr-bar [data-verdict="approve"]').click();
+  await page.locator('.cr-bar [data-verdict="return"]').click();
+  await pickVerdict(page, 'approve');
   await expect(page.locator('[data-alert="decisionNo"]')).toContainText('1 decision answered no');
   await expect(page.locator('.cr-verdict .modal-actions .primary')).toBeEnabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await openReport(page, "decisions");
   await overview.getByRole('button', { name: 'Use digit', exact: true }).click();
   await expect(overview.getByRole('button', { name: 'Use digit', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await openReport(page, 'details');
   await overview.getByRole('button', { name: 'Verdict', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'A note to the agent' })).toBeFocused();
 });
@@ -723,6 +742,7 @@ test("independent reviewer findings at their lines, decisions, and approval warn
   await expect(overview).toContainText("lib/a.mjs:30, not in this diff");
   await expect(overview).toContainText("3 blocking · 0 major · 1 minor");
   await expect(overview).toContainText("The line text now appears at line 3");
+  await openReport(page, "reviewers");
   await overview.getByRole("button", { name: "lib/a.mjs:3", exact: true }).click();
   const f1 = page.locator('tr[data-key="new:3"] .cr-finding[data-finding="f1"]');
   const f2 = page.locator('tr[data-key="new:50"] .cr-finding[data-finding="f2"]');
@@ -735,6 +755,7 @@ test("independent reviewer findings at their lines, decisions, and approval warn
   await expect(f1).toBeHidden();
   await page.reload();
   await expect(f1).toBeHidden();
+  await openReport(page, "reviewers");
   await page.getByRole("button", { name: "Show reviewer findings" }).click();
   let releaseSave;
   const saving = new Promise(resolve => { releaseSave = resolve; });
@@ -753,6 +774,7 @@ test("independent reviewer findings at their lines, decisions, and approval warn
   await f2.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(f2).toContainText("Out of scope");
   await page.reload();
+  await openReport(page, "reviewers");
   await overview.getByRole("button", { name: "lib/a.mjs:3", exact: true }).click();
   await expect(f1.locator(".cr-finding-state")).toHaveText("To fix");
   await overview.getByRole("button", { name: "lib/a.mjs:50", exact: true }).click();
@@ -760,7 +782,8 @@ test("independent reviewer findings at their lines, decisions, and approval warn
   await expect(page.locator('.cr-bar [data-stat="blockers"]')).toHaveText("Blocking findings: 2");
   await expect(page.locator("#cr-ch-top .cr-open-findings")).toBeHidden();
   await expect(page.locator('.cr-bar [data-stat="said"]')).toHaveAttribute("title", /1 to fix/);
-  await page.locator('.cr-bar [data-verdict="approve"]').click();
+  await page.locator('.cr-bar [data-verdict="return"]').click();
+  await pickVerdict(page, 'approve');
   const modal = page.locator(".cr-verdict");
   await expect(modal.locator('[data-alert="reviewer-blocking"]')).toContainText("2 blocking");
   await expect(modal.locator('[data-alert="reviewer-blocking"]')).toContainText("Line three");
@@ -802,6 +825,7 @@ test("a returned Fix comes back at its change, with the same owner mark in both 
   await box.locator(".btn.primary").click();
   await expect(a.locator(".cr-cm")).toContainText("Keep the digit for the parser.");
   const answer = page.locator("#cr-overview").getByRole("button", { name: "Use number", exact: true });
+  await openReport(page, "decisions");
   await answer.click();
   await expect(answer).toHaveAttribute("aria-pressed", "true");
   await page.locator('.cr-bar [data-verdict="return"]').click();
@@ -826,6 +850,7 @@ test("a returned Fix comes back at its change, with the same owner mark in both 
   await expect(page.locator(".cr-meta")).toContainText("Round 2");
   await expect(page.locator(".cr-meta")).toContainText(`since round ${id}`);
   await expect(page.locator(".cr-meta")).toContainText("the whole branch");
+  await openReport(page, "resolved");
   const overview = page.getByRole("region", { name: "What happened to your comments" });
   const row = overview.locator(`[data-resolution="${ref}"]`);
   await expect(row).toContainText("Keep the digit for the parser.");
@@ -852,8 +877,10 @@ test("a returned Fix comes back at its change, with the same owner mark in both 
   await mark.getByRole("button", { name: "Not fixed" }).click();
   await expect(row.getByRole("button", { name: "Not fixed" })).toHaveAttribute("aria-pressed", "true");
   await page.reload();
+  await openReport(page, "resolved");
   await expect(row.getByRole("button", { name: "Not fixed" })).toHaveAttribute("aria-pressed", "true");
-  await page.locator('.cr-bar [data-verdict="approve"]').click();
+  await page.locator('.cr-bar [data-verdict="return"]').click();
+  await pickVerdict(page, 'approve');
   await expect(page.locator('[data-alert="fix"]')).toContainText("1");
   await expect(page.locator('[data-alert="resolution"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -863,6 +890,7 @@ test("a returned Fix comes back at its change, with the same owner mark in both 
   await expect(mark.getByRole("button", { name: "Accepted" })).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: info.outputPath("follow-up-line.png") });
   await page.reload();
+  await openReport(page, "resolved");
   await expect(row.getByRole("button", { name: "Accepted" })).toHaveAttribute("aria-pressed", "true");
   await page.locator('.cr-bar [data-verdict="approve"]').click();
   await expect(page.locator('[data-alert="resolution"]')).toHaveCount(0);
@@ -885,6 +913,7 @@ test("independent decision saves finish before a verdict and both reach the resu
     await route.continue();
   });
   await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  await openReport(page, "decisions");
   const questions = page.locator("#cr-overview .cr-decision");
   try {
     await questions.nth(0).getByRole("button", { name: "Yes" }).click();
@@ -913,7 +942,7 @@ test("a line takes a comment from the keyboard, and the bar leads with the verdi
   const bar = page.locator(".cr-bar");
   // nothing said, no failed check: the bar leads with the approval
   await expect(bar.locator('[data-verdict="approve"]')).toHaveClass(/\bprimary\b/);
-  await expect(bar.locator('[data-verdict="return"]')).not.toHaveClass(/\bprimary\b/);
+  await expect(bar.locator('[data-verdict="return"]')).toHaveCount(0);
 
   // Tab stops on one line of a piece, the arrows walk its lines, Enter opens the box on the line in focus
   const a = page.locator('#cr-ch-top .cr-hunk:has(.cr-path:text-is("lib/a.mjs"))');
@@ -934,15 +963,147 @@ test("a line takes a comment from the keyboard, and the bar leads with the verdi
   // the box is gone: the line it was opened from has the focus again
   await expect(second).toBeFocused();
 
-  // something to fix: the bar leads with the return, and its dialog confirms that verdict alone
+  // something to fix: the bar leads with the return, and its dialog preselects that verdict
   await expect(bar.locator('[data-verdict="return"]')).toHaveClass(/\bprimary\b/);
-  await expect(bar.locator('[data-verdict="approve"]')).not.toHaveClass(/\bprimary\b/);
+  await expect(bar.locator('[data-verdict="approve"]')).toHaveCount(0);
   await bar.locator('[data-verdict="return"]').click();
   const modal = page.locator(".cr-verdict");
   await expect(modal.locator(".modal-title")).toHaveText("Return to the agent?");
-  await expect(modal.locator(".cr-seg")).toBeHidden();
+  await expect(modal.locator(".cr-seg")).toBeVisible();
+  await expect(modal.locator(".cr-seg button")).toHaveCount(3);
   await expect(modal.locator('[data-alert="empty"]')).toHaveCount(0);
-  await modal.locator(".cr-verdict-change").click();
   await expect(modal.locator('.cr-seg [data-verdict="return"]')).toBeFocused();
   await expect(modal.locator('.cr-seg [data-verdict="return"]')).toHaveAttribute("aria-pressed", "true");
+});
+
+test('the first open blocker leads straight to its line, then a pending decision and risk', async ({ page }) => {
+  const spec = structuredClone(SPEC);
+  spec.chapters[0].focus = [{ at: "lib/a.mjs:3", note: "The parser reads this.", kind: "decision", question: "Keep the word?" }];
+  spec.reviewers = {
+    ran: [{ role: "correctness", model: "test", summary: "Check input", verdict: "blocking" }],
+    skipped: ["safety", "tests"].map(role => ({ role, model: "", why: "Outside this fixture." })),
+    findings: [{ id: "f1", role: "correctness", severity: "blocking", at: "lib/a.mjs:50", text: "Restore the last digit." }],
+  };
+  const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec, mode: "review", open: false });
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  const preview = page.locator(".cr-route");
+  await expect(preview).toContainText("Restore the last digit.");
+  await expect(page.locator(".cr-report > :visible")).toHaveCount(0);
+  await expect(page.locator("tr.cr-line.add").first()).toBeInViewport();
+  await preview.click();
+  const issue = page.locator("tr.cr-note .cr-finding");
+  await expect(issue).toBeFocused();
+  await issue.getByRole("button", { name: "To fix" }).click();
+  await expect(issue.locator(".cr-finding-state")).toHaveText("To fix");
+  // A requested fix still blocks approval but no longer needs a decision.
+  await expect(page.locator(".cr-bar [data-stat=blockers]")).toHaveText("Blocking findings: 1");
+  await expect(page.locator(".cr-next")).toContainText("Next decision");
+  await page.keyboard.press("n");
+  const decision = page.locator("tr.cr-place.kind-decision");
+  await expect(decision).toBeFocused();
+  await decision.getByRole("button", { name: "Yes" }).click();
+  await expect(decision.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".cr-next")).toContainText("Next risk");
+  await page.locator(".cr-next").click();
+  await expect(page.locator("#cr-ch-top")).toBeFocused();
+  expect((await d.round(id)).review.read).toEqual({});
+  await page.locator(".cr-finish").click();
+  await expect(page.locator('.cr-verdict [data-verdict="return"]')).toHaveAttribute("aria-pressed", "true");
+  await pickVerdict(page, "approve");
+  await expect(page.locator('[data-alert="reviewer-blocking"]')).toBeVisible();
+  await expect(page.locator('[data-alert="decisions"]')).toHaveCount(0);
+});
+
+test('phone shows the change, exposes file actions and keeps the editor above the verdict bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const spec = { ...SPEC, risks: [], chapters: [{ id: "code", title: "Parser", hunks: ["lib/a.mjs"] }] };
+  const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec, mode: "review", open: false });
+  await page.goto(`${d.origin}/?lang=ru#r=${id}`);
+  const host = page.locator(".cr-hunk").first();
+  const row = host.locator("tr.cr-line.add");
+  await expect(row).toBeInViewport();
+  const aboveBar = el => el.getBoundingClientRect().bottom <= document.querySelector(".cr-bar").getBoundingClientRect().top;
+  expect(await row.evaluate(aboveBar)).toBe(true);
+  await expect(host.locator(".cr-tools")).toBeHidden();
+  await host.locator(".cr-tools-toggle").click();
+  await expect(host.getByRole("button", { name: "Весь файл" })).toBeVisible();
+  await host.locator(".cr-tools-toggle").click();
+  await row.locator(".t").click();
+  await expect(host.locator(".cr-compose textarea")).toBeFocused();
+  await host.locator(".cr-compose textarea").press("n");
+  await expect(host.locator(".cr-compose textarea")).toHaveValue("n");
+  expect(await host.locator(".cr-compose").evaluate(aboveBar)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('a second line comment can be sent while the first refresh is still pending', async ({ page }) => {
+  const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec: SPEC, mode: "review", open: false });
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  const first = page.locator('#cr-ch-top tr.cr-line.add[data-key="new:3"]');
+  const second = page.locator('#cr-ch-top tr.cr-line.del[data-key="old:3"]');
+  await first.locator(".t").click();
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const held = new Promise(resolve => { entered = resolve; });
+  await page.route(`**/api/rounds/${id}`, async route => {
+    entered();
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  const text = page.locator(".cr-compose textarea");
+  try {
+    await text.fill("First.");
+    await text.press("ControlOrMeta+Enter");
+    await held;
+    await expect(text).toHaveCount(0);
+    await second.locator(".t").click();
+    await text.fill("Second.");
+    await text.press("ControlOrMeta+Enter");
+    await expect.poll(async () => (await d.round(id)).review.comments.map(c => c.text), { timeout: 2500 }).toEqual(["First.", "Second."]);
+  } finally { release(); }
+  await expect(page.locator("#cr-ch-top .cr-cm-text")).toHaveCount(2);
+});
+
+test('risks without a chapter leave the queue after one visit and stay in the report', async ({ page }) => {
+  const spec = { ...SPEC, chapters: [{ id: "code", title: "Parser", hunks: ["lib/a.mjs"] }], risks: [
+    { level: "low", what: "Check the docs." }, { level: "high", what: "Check the parser." },
+  ] };
+  const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec, mode: "review", open: false });
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  const mark = page.locator(".cr-ch-foot button");
+  await mark.click();
+  await expect(mark).toHaveAttribute("aria-pressed", "true");
+  const next = page.locator(".cr-next");
+  const risks = page.locator(".cr-risks > li");
+  await next.click();
+  await expect(risks.filter({ hasText: "Check the parser." })).toBeFocused();
+  await page.keyboard.press("n");
+  await expect(risks.filter({ hasText: "Check the docs." })).toBeFocused();
+  await expect(next).toBeHidden({ timeout: 1500 });
+  await expect(page.locator(".cr-route")).toBeHidden();
+  await page.locator('[data-panel="risks"]').click();
+  await page.keyboard.press("n");
+  await expect(risks.first()).toBeHidden();
+  await openReport(page, "risks");
+  await expect(risks).toHaveCount(2);
+  await expect(risks.last()).toBeVisible();
+  await page.reload();
+  await expect(mark).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toHaveText("Next risk");
+});
+
+test("the chapter picker stays within reach while reading code on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const opened = await d.must("POST", "/api/rounds", { project: d.project, spec: TALL, mode: "review", open: false, head: "tall" });
+  await page.goto(`${d.origin}/?lang=en#r=${opened.id}`);
+  await page.locator("#cr-ch-c6").scrollIntoViewIfNeeded();
+  const menu = page.getByRole("button", { name: "Chapters", exact: true });
+  await expect(menu).toBeInViewport({ timeout: 1000 });
+  await menu.click();
+  const list = page.locator(".cr-chapters-menu");
+  await expect(list).toBeInViewport({ ratio: 0.99 });
+  await list.getByRole("button", { name: /Chapter 3/ }).click();
+  await expect(list).toBeHidden();
+  await expect(page.locator("#cr-ch-c3")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
