@@ -22,7 +22,8 @@
 .opt:not(:hover):not(:focus-within):not(.sel) .opt-label ~ .badge ~ .badge:not(.danger) { display: none; }
 .mark {
   width: 22px; height: 22px; margin-top: 1px; display: grid; place-items: center;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong); border-radius: 50%; color: transparent; transition: all var(--dur);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong); border-radius: 50%; color: transparent;
+  transition: background-color var(--dur), box-shadow var(--dur), color 100ms;
 }
 .opts[role="group"] .mark { border-radius: 6px; }
 .mark .i { width: 12px; height: 12px; stroke-width: 3.2; }
@@ -85,6 +86,7 @@
 .pos {
   width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   font: 650 12px/1 var(--mono); background: var(--surface-3); color: var(--tx-mut);
+  transition: background-color var(--dur), color var(--dur);
 }
 .rank.touched .pos { background: var(--accent); color: var(--on-accent); }
 .rank-body .opt-detail { font-size: 13px; }
@@ -94,7 +96,8 @@
 .seg {
   display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 58px; justify-content: center;
   padding: 12px 4px; border: 0; border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--surface-solid) 55%, transparent); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: all var(--dur);
+  background: color-mix(in srgb, var(--surface-solid) 55%, transparent); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+  transition: background-color var(--dur), box-shadow var(--dur), color var(--dur);
 }
 .seg:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .seg-n { font: 700 17px/1 var(--mono); }

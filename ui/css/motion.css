@@ -1,0 +1,80 @@
+/* State changes use color. Physical movement belongs to the thing being manipulated. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .chip, .icon-btn, .link-btn, .option-compare, .more-toggle, .set-choice-trigger,
+  .set-back, .ib-close, .lb-nav, .rv-choice, .set-option, .toc-q, .toc-dot, .set-level,
+  .jump-item, .q-brief-toggle, .rv-row, .jr-item, .bar-jump, .round-tab {
+    transition: background-color 145ms var(--ease), color 145ms var(--ease),
+      border-color 145ms var(--ease), box-shadow 180ms var(--ease), scale 240ms var(--ease-out);
+  }
+  :is(.btn,.chip,.icon-btn,.link-btn,.option-compare,.more-toggle,.set-choice-trigger,
+      .set-back,.ib-close,.lb-nav,.rv-choice,.bar-jump,.round-tab):active:not(:disabled) {
+    scale: .975;
+    transition-duration: 75ms;
+  }
+  .icon-btn:active:not(:disabled), .lb-nav:active:not(:disabled) { scale: .91; }
+  .q-body, .st-ghost .q-head, .bar-save { transition: opacity 160ms var(--ease), color 160ms var(--ease); }
+  .set-chevron { transition: transform 230ms var(--ease-out); }
+  .set-options, .cr-chapters-menu {
+    animation: disclose 175ms var(--ease-out);
+    transform-origin: top center;
+  }
+  .set-options.above, .cr-chapters-menu { transform-origin: bottom center; }
+  @keyframes disclose { from { opacity: 0; scale: .98; } }
+  .rail-open .rail-scrim { animation: fade 190ms var(--ease); }
+  .q-more, .thread { align-content: start; }
+  .msg.fresh-msg { animation: message-in 215ms var(--ease-out); }
+  @keyframes message-in { from { opacity: .25; translate: 0 5px; } }
+  .action-panel, .ask-box, .ask-later, .quick-panel, .card .quick-state, .other-wrap,
+  .note-wrap, .q-more-text, .q-brief-body, .set-save-state:not(:empty), .rule-state,
+  .round-thread-unread, .set-fields, .set-role-fields, .set-form:not([hidden]) {
+    animation: unfold 210ms var(--ease-out);
+  }
+  @keyframes unfold { from { opacity: 0; translate: 0 -4px; } }
+  .set-scopes { isolation: isolate; position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; }
+  .set-scopes button[aria-pressed=true] { background: transparent; box-shadow: none; }
+  .set-scopes::before {
+    content: ""; position: absolute; z-index: -1; top: 4px; bottom: 4px;
+    left: 4px; width: calc(50% - 5.5px); border-radius: 10px;
+    background: var(--surface-solid); box-shadow: var(--shadow-1);
+    transition: translate 255ms var(--ease-out);
+  }
+  .set-scopes:has(button:last-child[aria-pressed=true])::before { translate: calc(100% + 3px); }
+  .set-theme-tile { transition: box-shadow var(--dur), border-color var(--dur); }
+  .set-theme-tile:has(:checked) .set-theme-caption i { animation: settle-in 190ms var(--ease-out); }
+  .bar-count { display: inline-block; font-variant-numeric: tabular-nums; }
+  .bar-save[data-status="saved"]:not(:empty) { animation: settle-in 180ms var(--ease); }
+  .card.resolved .q-idx .ok, .ring.arrived .i {
+    stroke-dasharray: 34;
+    animation: ink 290ms var(--ease-out);
+  }
+  @keyframes ink { from { stroke-dashoffset: 34; } }
+  @keyframes settle-in { from { opacity: .35; translate: 0 2px; } }
+  .bar.complete .bar-done { animation: ready 500ms var(--ease); }
+  .overlay[inert], .lightbox[inert] { pointer-events: none; }
+  .modal { animation: sheet-in 265ms var(--ease-out); }
+  @keyframes sheet-in { from { transform: translateY(10px) scale(.978); } }
+  @media (max-width: 560px) {
+    .modal { animation-name: sheet-up; }
+    @keyframes sheet-up { from { transform: translateY(18px); } }
+  }
+  @media (min-width: 1180px) {
+    body.review-inbox .rail { transition: transform 265ms var(--ease-out), visibility 0s linear 265ms; }
+    body.review-inbox.rail-open .rail { transition-delay: 0s; }
+  }
+  @supports selector(details::details-content) {
+    details::details-content { transition: opacity 165ms var(--ease); }
+    details:not([open])::details-content { opacity: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .va-format, .cr-seg { isolation: isolate; }
+  .va-format .btn, .cr-seg button { position: relative; transition: color 145ms var(--ease); }
+  .va-format .btn[aria-pressed=true]:has(.selection-slide),
+  .cr-seg button[aria-pressed=true]:has(.selection-slide) { background: transparent; box-shadow: none; }
+  .selection-slide {
+    position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    border-radius: inherit; background: var(--surface-solid); box-shadow: var(--shadow-1);
+    transform-origin: left center;
+  }
+}

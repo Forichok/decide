@@ -7,6 +7,7 @@ body.visual-mode .toc { display: none; }
 .va-head .eyebrow { margin-bottom: 12px; }
 .va-brief summary, .va-change summary { display: inline-flex; gap: 6px; align-items: center; list-style: none; color: var(--tx-mut); cursor: pointer; min-height: 28px; }
 .va-brief summary::-webkit-details-marker, .va-change summary::-webkit-details-marker { display: none; }
+.va-brief summary .i, .va-change summary .i { transition: transform var(--dur) var(--ease); }
 .va-brief[open] summary .i, .va-change[open] summary .i { transform: rotate(180deg); }
 .va-brief h1 { font-size: 14px; font-weight: 580; margin: 0; }
 .va-brief summary:hover, .va-change summary:hover { color: var(--tx); }

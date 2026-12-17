@@ -71,7 +71,73 @@ test("backspace takes the last answer back", async ({ page }) => {
   await expect(front(page)).toContainText("Dark mode first?");
 });
 
+test("a drag lifts the stack and releases from the position under the pointer", async ({ page }) => {
+  const id = await open(page);
+  const title = await front(page).getByRole("heading").boundingBox();
+  const x = title.x + title.width / 2;
+  const y = title.y + title.height / 2;
+  const next = page.locator(".sw-card.back.b1");
+  const shellY = () => next.evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).f);
+  const restingY = await shellY();
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 62, y, { steps: 4 });
+  expect(await shellY()).toBeLessThan(restingY);
+  await page.mouse.up();
+  await expect(front(page)).toHaveCSS("transform", "none");
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 130, y, { steps: 4 });
+  await page.evaluate(() => {
+    const card = document.querySelector(".sw-card.front");
+    const transform = getComputedStyle(card).transform;
+    document.addEventListener("pointerup", () => {
+      window.swipeRelease = {
+        from: card.getAnimations()[0]?.effect.getKeyframes()[0].transform,
+        transform,
+        inert: card.inert,
+        next: document.querySelector(".sw-card.front").dataset.card,
+      };
+    }, { once: true });
+  });
+  await page.mouse.up();
+  const release = await page.evaluate(() => window.swipeRelease);
+  expect(release).toMatchObject({ from: release.transform, inert: true, next: "c2" });
+  await expect.poll(async () => (await d.round(id)).swipe.answers.c1?.side).toBe("right");
+});
+
+test("reduced motion advances and undoes without an outgoing card", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const id = await open(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await expect(page.locator(".sw-card.departing")).toHaveCount(0);
+  await expect(front(page)).toHaveCSS("transform", "none");
+  await page.keyboard.press("Backspace");
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  await expect(front(page)).toHaveCSS("transform", "none");
+  await expect.poll(async () => (await d.round(id)).swipe.answers).toEqual({});
+});
+
 test("the card's question button sends a default explanation or a custom question", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.arrivals = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const effect = animate.call(this, frames, options);
+      if (options?.id === "sw-reply") {
+        window.arrivals.push(this.dataset.reply);
+        if (window.arrivals.length === 2) {
+          effect.pause();
+          effect.currentTime = 80;
+        }
+      }
+      return effect;
+    };
+  });
   const id = await open(page);
   const explain = front(page).getByRole("button", { name: "Ask about this card" });
   await expect(explain).toHaveAttribute("title", "Ask about this card");
@@ -84,15 +150,35 @@ test("the card's question button sends a default explanation or a custom questio
     .toEqual([{ qid: "c1", ask: "" }]);
   const [{ id: askId }] = (await d.round(id)).dialog;
   await d.explain(id, "c1", "Dark mode is the first theme in this proposal.", { askId });
-  await expect(front(page).getByText("Dark mode is the first theme in this proposal.")).toBeVisible();
+  const firstReply = front(page).locator(".sw-explain").filter({ hasText: "Dark mode is the first theme in this proposal." });
+  await expect(firstReply).toBeVisible();
+  expect(await page.evaluate(() => window.arrivals)).toEqual([askId]);
 
   await page.keyboard.press("ArrowDown");
+  await expect(firstReply).toBeVisible();
   const field = front(page).getByRole("textbox", { name: "Your question" });
   await expect(field).toBeFocused();
+  // An answer over SSE may arrive before the send request finishes. Closing
+  // the composer then rebuilds the front card in the middle of the entrance.
+  let acknowledge;
+  const held = new Promise(resolve => { acknowledge = resolve; });
+  await page.route("**/ask", async route => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
   await field.fill("Will both themes ship eventually?");
   await expect(front(page).getByRole("button", { name: "Send question" })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await d.round(id)).dialog[1]?.ask).toBe("Will both themes ship eventually?");
+  const [, { id: nextAskId }] = (await d.round(id)).dialog;
+  await d.explain(id, "c1", "Yes, both themes are planned.", { askId: nextAskId });
+  const secondReply = front(page).locator(".sw-explain").filter({ hasText: "Yes, both themes are planned." });
+  await expect(secondReply).toBeVisible();
+  acknowledge();
+  await expect(field).toHaveCount(0);
+  expect(await secondReply.evaluate(el => el.getAnimations().map(a => Math.round(a.currentTime)))).toEqual([80]);
+  expect(await page.evaluate(() => window.arrivals)).toEqual([askId, nextAskId]);
   expect((await d.round(id)).swipe.answers).toEqual({});
 });
 
@@ -314,6 +400,41 @@ test("cards the agent changed come back at the end with the old answer preselect
     return r.swipe?.answers?.c1 && !(r.view?.stale ?? []).includes("c1") ? r.swipe.answers : null;
   });
   expect(JSON.stringify(a.c1)).toContain("right");
+});
+
+interceptedSaveTest("a second answer advances through rechecks while the first change is pending", async ({ page }) => {
+  const id = await open(page);
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft"]) await page.keyboard.press(key);
+  await expect.poll(async () => Object.keys((await d.round(id)).swipe.answers)).toHaveLength(3);
+  await d.patch(id, [
+    { set: { id: "c1", title: "Dark mode first, really?" } },
+    { set: { id: "c2", title: "Weekly digest, really?" } },
+  ], { reason: "the plan moved" });
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+
+  let release;
+  let rejectFirstChange = true;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route("**/swipe", async route => {
+    if (route.request().postDataJSON().card === "c1" && rejectFirstChange) {
+      rejectFirstChange = false;
+      await gate;
+      await route.fulfill({ status: 503, json: { error: "retry" } });
+    } else await route.continue();
+  });
+  try {
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".sw-end")).toBeVisible({ timeout: 1_500 });
+    await expect.poll(async () => (await d.round(id)).swipe.answers.c2?.side).toBe("right");
+  } finally {
+    release();
+  }
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  await expect(front(page)).toHaveAttribute("data-pre", "right");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".sw-end")).toBeVisible();
+  await expect.poll(async () => (await d.round(id)).swipe.answers.c1?.side).toBe("left");
 });
 
 test("a removed card the user already saw becomes a ghost that can be restored", async ({ page }) => {

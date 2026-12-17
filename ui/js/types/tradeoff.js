@@ -2,6 +2,7 @@
 // The answer is { value: 0..100 }.
 
 import { h, icon } from "../dom.js";
+import { play } from "../motion.js";
 import { joinParts, ownPart } from "./shared.js";
 
 const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
@@ -28,11 +29,14 @@ export function sync(card, q, a) {
   const root = card.querySelector(".tradeoff");
   if (!root) return;
   const set = Number.isFinite(a.value);
+  const firstValue = set && root.classList.contains("untouched");
   const input = root.querySelector("input");
   input.value = String(set ? clamp(a.value) : (q.recommendedAt ?? 50));
   root.classList.toggle("untouched", !set);
   root.style.setProperty("--v", `${set ? clamp(a.value) : (q.recommendedAt ?? 50)}%`);
-  root.querySelector(".to-value").textContent = set ? `${clamp(a.value)}` : "";
+  const value = root.querySelector(".to-value");
+  value.textContent = set ? `${clamp(a.value)}` : "";
+  if (firstValue) play(value, [{ opacity: 0.55, translate: "0 2px" }, { opacity: 1, translate: "0 0" }], { duration: 160 });
 }
 
 export function render(q, ctx) {

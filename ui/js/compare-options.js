@@ -4,6 +4,7 @@ import { h, icon } from "./dom.js";
 import { t } from "./i18n.js";
 import { md, mdInline } from "./md.js";
 import { openModal } from "./overlays.js";
+import { play } from "./motion.js";
 import { choose, evLabel } from "./types/choice.js";
 
 export function compareButton(q, ctx) {
@@ -53,6 +54,7 @@ function compare(q, ctx) {
         if (next === pair[1 - i]) pair[1 - i] = pair[i];
         pair[i] = next;
         paint();
+        play(rows, { opacity: [.48, 1] }, { duration: 180 });
         heads.querySelectorAll("select")[i].focus();
       },
     }, options.map(option => h("option", { value: option.id, selected: o === option }, option.label)));

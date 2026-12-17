@@ -1,6 +1,7 @@
 // dialog.js — live questions inside a card: what the user asked, the agent's
 // answer with visuals (or a typing indicator), and the ask composer.
 
+import { resizePanel } from "./motion.js";
 import { h, icon, $ } from "./dom.js";
 import { t } from "./i18n.js";
 import { md } from "./md.js";
@@ -21,17 +22,31 @@ export function syncThread(card, q, ctx) {
   }
   const items = ctx.dialog.filter((d) => d.qid === q.id);
   const composing = ctx.ui.ask.has(q.id);
-  box.hidden = !items.length && !composing;
+
   // An incoming message must not replace the textarea or move the caret.
   const log = $(".ask-log", box);
   const key = JSON.stringify(items.map((d) => [d.id, d.seen, d.repliedAt || 0, Boolean(d.reply)]));
   if (log.dataset.key !== key) {
+    const previous = log.dataset.key && new Map(JSON.parse(log.dataset.key).map(([id, , , replied]) => [id, replied]));
+    const messages = items.flatMap((d) => {
+      const [mine, agent] = entry(d, q, ctx);
+      if (previous && !previous.has(d.id) && mine) mine.classList.add("fresh-msg");
+      if (previous && previous.get(d.id) !== Boolean(d.reply)) agent.classList.add("fresh-msg");
+      return [mine, agent];
+    });
     log.dataset.key = key;
-    log.replaceChildren(...items.flatMap((d) => entry(d, q, ctx)).filter(Boolean));
+    log.replaceChildren(...messages.filter(Boolean));
   }
   const form = $(".ask-box", box);
-  if (!composing) form?.remove();
-  else if (!form) box.append(composer(q, ctx));
+  if (composing && !form) {
+    resizePanel(box, () => {
+      box.hidden = false;
+      box.append(composer(q, ctx));
+    });
+  } else {
+    box.hidden = !items.length && !composing;
+    if (!composing) form?.remove();
+  }
 }
 
 function entry(d, q, ctx) {

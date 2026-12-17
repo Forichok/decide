@@ -1,5 +1,6 @@
 import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
+import { play, slideSelection } from "../motion.js";
 import { openModal } from "../overlays.js";
 import { visualChoice } from "./choice.js";
 import { defaultImageLayout, storedImageLayout } from "./preference.js";
@@ -32,6 +33,11 @@ export function marker(mark, label) {
   el.style.left = (mark.x * 100) + "%"; el.style.top = (mark.y * 100) + "%";
   if (region) { el.style.width = (mark.w * 100) + "%"; el.style.height = (mark.h * 100) + "%"; }
   return el;
+}
+
+function drawAttention(pin) {
+  const scale = pin.classList.contains("area") ? 1 : 1.18;
+  play(pin, [{ opacity: .6, scale }, { opacity: 1, scale: 1 }], { duration: 240 });
 }
 
 // The place the remark is about, kept in sight above the words: the dialog covers the capture itself.
@@ -93,7 +99,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
   // Until the reader picks a layout, each capture takes the one that shows it at a readable size.
   let chosen = storedImageLayout() !== null;
   let zoom = 1, expanded = "", marking = false, syncing = false;
-  let marks = [], player;
+  let marks, player;
   const view = h("div.va-compare");
   // Measure the space available for layouts, even when the wipe is narrower.
   const stage = h("div.va-stage", {}, view);
@@ -114,7 +120,16 @@ export function evidenceViewer(task, evidence, range, save, remember) {
       pane.scrollTop = place(y, pane.clientHeight, pane.scrollHeight);
     }
   }
-  const choose = (key, fn) => action(key, () => preservePosition(fn));
+  const choose = (key, fn) => action(key, (event) => {
+    const previous = [kind, expanded, wipe];
+    slideSelection(event.currentTarget.parentElement, () => preservePosition(fn));
+    if (previous[0] !== kind || previous[1] !== expanded || previous[2] !== wipe) {
+      for (const fig of Object.values(figures)) {
+        if (!fig.hidden) play(fig.firstElementChild, [{ opacity: .55 }, { opacity: 1 }], { duration: 150 });
+      }
+      if (!divider.hidden && !divider.disabled) play(divider, [{ opacity: .4 }, { opacity: 1 }], { duration: 180 });
+    }
+  });
   const photos = choose("photo", () => { kind = "image"; expanded = ""; player?.pause(); });
   const motion = choose("video", () => { kind = "video"; expanded = ""; marking = false; });
   const split = choose("split", () => { wipe = false; expanded = ""; chosen = true; });
@@ -137,7 +152,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
       h("div.modal-actions", {}, h("button.btn", { type: "button", onclick: () => close() }, t("keys.ok")))));
   } }, iconEl("help"));
   controls.append(picker, layouts, zoomControl, markButton);
-  const list = h("ol.va-marks");
+  const list = h("ol.va-marks", { hidden: true });
   const expandButtons = {}, timeButtons = {}, resetCursor = {};
   function addMark(side, anchor, initial) {
     player?.pause();
@@ -265,14 +280,31 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     }
   }
   function setMarks(all) {
-    marks = all.filter(m => m.task === task.id && m.evidence === evidence.id);
-    for (const side of sides) layers[side].replaceChildren(...marks.flatMap((m, i) => m.side === side && m.time == null && m.x != null ? [marker(m, i + 1)] : []));
+    const next = all.filter(m => m.task === task.id && m.evidence === evidence.id);
+    if (marks && marks.length === next.length && marks.every((m, i) => m.id === next[i].id)) return;
+    const previous = marks && new Set(marks.map(m => m.id));
+    marks = next;
+    const pins = new Map();
+    marks.forEach((m, i) => {
+      if (m.time == null && m.x != null) pins.set(m, marker(m, i + 1));
+    });
+    for (const side of sides) layers[side].replaceChildren(...marks.filter(m => m.side === side && pins.has(m)).map(m => pins.get(m)));
     list.hidden = !marks.length;
     list.replaceChildren(...marks.map((m, i) => h("li", {}, h("button.va-mark-row", { type: "button", onclick: () => {
       kind = m.time == null ? "image" : "video"; expanded = m.side; marking = false; update();
       if (m.time != null) player?.go(m.side, m.time);
-      else Array.from(layers[m.side].children).find(el => el.textContent === String(i + 1))?.scrollIntoView({ block: "nearest", inline: "center" });
+      else {
+        const pin = pins.get(m);
+        pin?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+        if (pin) drawAttention(pin);
+      }
     } }, h("b", {}, i + 1), h("span", {}, m.text), h("small", {}, [word(m.side), m.time != null ? seconds(m.time) : ""].filter(Boolean).join(" · "))))));
+    if (previous && list.getClientRects().length) marks.forEach((m, i) => {
+      if (previous.has(m.id)) return;
+      const pin = pins.get(m);
+      if (pin) drawAttention(pin);
+      play(list.children[i], [{ opacity: .45, translate: "0 3px" }, { opacity: 1, translate: "0 0" }], { duration: 200 });
+    });
   }
   // Side by side is for captures that stay readable at half the pane; a wider one opens under the wipe.
   function autoLayout() {
@@ -287,7 +319,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     wipe = next; update();
   }
   if (sameImages && "ResizeObserver" in window) new ResizeObserver(autoLayout).observe(stage);
-  update(); setMarks([]);
+  update();
   function markSide() {
     if (expanded && evidence[expanded]?.image) return expanded;
     return evidence.after?.image && (!wipe || divider.value !== "100") ? "after" : "before";
@@ -304,6 +336,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
     update();
     hint.scrollIntoView({ block: "nearest", behavior: "instant" });
     planes[side].focus({ preventScroll: true });
+    play(hint, [{ opacity: .48 }, { opacity: 1 }], { duration: 180 });
   }
   function cancelMark() {
     if (!marking) return;

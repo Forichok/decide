@@ -3,6 +3,7 @@ import { shortcut, t } from "../i18n.js";
 import { eyebrow, roundTabs } from "../header.js";
 import { getRound, holdReload, onEvent, sendMessage, submitRound, visualAction } from "../net.js";
 import { toast, modalOpen, openModal } from "../overlays.js";
+import { play } from "../motion.js";
 import { hideBar } from "../round.js";
 import { captureLabel, evidenceViewer, marker, themeName } from "./evidence.js";
 import { visualChoice } from "./choice.js";
@@ -133,6 +134,7 @@ export function mountVisual(round, env) {
   function taskDecisions(task) {
     const controls = new Map();
     const condition = h("p.quick-state", { hidden: true });
+    let painted = false;
     const row = h("div.va-decisions", { role: "group", "aria-label": task.title });
     const current = () => state.taskDecisions?.[task.id];
     async function record(value, note) {
@@ -191,8 +193,12 @@ export function mountVisual(round, env) {
         b.classList.toggle("sel", on);
         b.setAttribute("aria-pressed", String(on));
       }
-      condition.textContent = decision?.note || "";
+      const note = decision?.note || "";
+      const changed = condition.textContent !== note;
+      if (changed) condition.textContent = note;
       condition.hidden = !condition.textContent;
+      if (painted && changed && note) play(condition, [{ opacity: .48 }, { opacity: 1 }], { duration: 180 });
+      painted = true;
     });
     return { row, condition };
   }
@@ -260,6 +266,7 @@ export function mountVisual(round, env) {
     else if (index + delta >= first) show(index + delta);
   }
   function show(i, focus = true) {
+    const direction = verdict.hidden ? Math.sign(i - index) : 0;
     viewers[index]?.stop();
     for (const clip of rechecks?.querySelectorAll("video") || []) clip.pause();
     const previous = cards[index] || rechecks;
@@ -283,7 +290,9 @@ export function mountVisual(round, env) {
     setVisual(state, seq);
     if (focus) {
       window.scrollTo({ top: 0, behavior: "instant" });
-      card.querySelector("h2").focus({ preventScroll: true });
+      const heading = card.querySelector("h2");
+      heading.focus({ preventScroll: true });
+      play(heading, [{ opacity: .65, translate: `${direction * 6}px 0` }, { opacity: 1, translate: "0 0" }], { duration: 190 });
     }
   }
   function overview() {
@@ -346,6 +355,7 @@ export function mountVisual(round, env) {
     verdict.hidden = false;
     note.focus({ preventScroll: true });
     note.scrollIntoView({ block: "center", behavior: "instant" });
+    play(recap, [{ opacity: .64, translate: "0 4px" }, { opacity: 1, translate: "0 0" }], { duration: 180 });
   }
   const range = spec.range;
   const rev = (ref, sha) => h("span", {}, ref && !/^[0-9a-f]{40,64}$/i.test(ref) ? ref + " " : "", h("code", { title: sha }, sha.slice(0, 8)));

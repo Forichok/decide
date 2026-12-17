@@ -10,6 +10,7 @@ import { h, $, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { eyebrow } from "../header.js";
 import { modalOpen, openModal, toast } from "../overlays.js";
+import { play, slideSelection } from "../motion.js";
 import { getRound, holdReload, reviewAsk, reviewComment, reviewRead, reviewUncomment, submitRound } from "../net.js";
 import { renderRoute } from "./route.js";
 import { createChapters } from "./chapters.js";
@@ -31,6 +32,10 @@ const KEYS = [
   ["Esc", "cr.key.esc"],
 ];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+function arrive(el) {
+  play(el, [{ opacity: .66, translate: "0 4px" }, { opacity: 1, translate: "0 0" }], { duration: 180 });
+}
 
 export function mountReview(round, env) {
   const s = {
@@ -240,6 +245,7 @@ export function mountReview(round, env) {
     el.scrollIntoView({ behavior: "instant", block: "start" });
     el.focus?.({ preventScroll: true });
     rail.paint();
+    arrive(el.querySelector(".cr-ch-head, summary"));
   };
   s.goPiece = async (id, key) => {
     const ticket = ++jump;
@@ -250,6 +256,7 @@ export function mountReview(round, env) {
     el.scrollIntoView({ behavior: "instant", block: "start" });
     el.focus({ preventScroll: true });
     s.paint();
+    arrive(el.querySelector(".cr-hunk-bar"));
   };
   s.goRisk = (risk, i) => {
     if (!s.spec.chapters.some(c => c.id === risk.chapter)) return s.goReport("risks", i);
@@ -282,6 +289,7 @@ export function mountReview(round, env) {
     row.scrollIntoView({ behavior: "instant", block: "center" });
     row.focus({ preventScroll: true });
     rail.paint();
+    arrive(row);
   };
   s.goResolution = async (resolution) => {
     const ticket = ++jump;
@@ -296,6 +304,7 @@ export function mountReview(round, env) {
     mark.scrollIntoView({ behavior: "instant", block: "center" });
     mark.focus({ preventScroll: true });
     rail.paint();
+    arrive(mark);
   };
   s.goPlace = async (chapter, k) => {
     const ticket = ++jump;
@@ -306,8 +315,10 @@ export function mountReview(round, env) {
     row.scrollIntoView({ behavior: "instant", block: "center" });
     row.setAttribute("tabindex", "-1");
     row.focus({ preventScroll: true });
-    row.classList.remove("flash");
-    requestAnimationFrame(() => row.classList.add("flash"));
+    play(row.firstElementChild, [
+      { backgroundColor: "color-mix(in srgb, var(--place) 25%, var(--place-soft))" },
+      { backgroundColor: "var(--place-soft)" },
+    ], { duration: 640 });
     rail.paint();
   };
   // The whole diff, nothing folded, or back to the key places. The chapter being read stays in place.
@@ -370,8 +381,11 @@ export function mountReview(round, env) {
     s.seq = Math.max(s.seq, seq);
     const coverage = { ...s.rv.coverage };
     for (const [id, value] of Object.entries(review.coverage ?? {})) if (coverage[id] !== "opened") coverage[id] = value;
+    const oldComments = new Set(s.rv.comments.map(c => c.id));
+    s.arrivingComments = new Set(review.comments?.filter(c => !oldComments.has(c.id)).map(c => c.id));
     s.rv = { ...s.rv, decisions: review.decisions ?? s.rv.decisions, findingDecisions: review.findingDecisions ?? s.rv.findingDecisions, resolutionOwners: review.resolutionOwners ?? s.rv.resolutionOwners, comments: review.comments ?? s.rv.comments, read: review.read ?? s.rv.read, coverage, ...(review.newer !== undefined ? { newer: review.newer } : {}) };
     s.paint();
+    s.arrivingComments = null;
   }
   const failed = (e) => {
     // The round ended elsewhere (another tab, the agent): show what it became.
@@ -432,6 +446,7 @@ export function mountReview(round, env) {
     chapters.paintPiece(d.hunk);
     s.box.focusText();
     s.reveal(s.box);
+    arrive(s.box);
   };
   s.send = async () => {
     const d = s.draft;
@@ -522,7 +537,9 @@ export function mountReview(round, env) {
     }
     function pick(v) {
       verdict = v;
-      for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.verdict === v));
+      slideSelection(seg, () => {
+        for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.verdict === v));
+      });
       title.textContent = t(`cr.vTitle.${v}`);
       text.textContent = t(`cr.vText.${v}`);
       const approving = v !== "return";
@@ -656,8 +673,10 @@ export function mountReview(round, env) {
     setDialog(next) {
       const had = new Set(s.dialog.filter((d) => d.reply).map((d) => d.id));
       s.dialog = next;
-      if (next.some((d) => d.reply && !had.has(d.id))) toast(t("cr.replied"));
+      s.arrivingReplies = new Set(next.filter(d => d.reply && !had.has(d.id)).map(d => d.id));
+      if (s.arrivingReplies.size) toast(t("cr.replied"));
       s.paint();
+      s.arrivingReplies = null;
     },
     setReview,
     setListening(on) {

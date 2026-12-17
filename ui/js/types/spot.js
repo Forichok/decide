@@ -2,6 +2,7 @@
 // The answer is { points: [{ x, y, w, h, text }] } in percent of the picture; a point has w and h of 0.
 
 import { h, icon } from "../dom.js";
+import { play } from "../motion.js";
 import { joinParts, ownPart } from "./shared.js";
 
 const pct = (v) => Math.round(Math.max(0, Math.min(100, v)) * 10) / 10;
@@ -81,14 +82,23 @@ export function render(q, ctx) {
     requestAnimationFrame(() => list.lastElementChild?.querySelector("input")?.focus());
   });
   const root = h("div.spot", {}, frame, h("p.sp-hint", {}, t("spot.hint")), list);
+  let painted;
   root._paint = (a) => {
     const pts = a.points || [];
-    // Marks are repainted each time; the list only when its length changed, so typing keeps its focus.
-    layer.replaceChildren(
-      ...pts.map((p, i) =>
-        h("span.sp-mark", { class: p.w || p.h ? "area" : "", style: `left:${p.x}%;top:${p.y}%;${p.w || p.h ? `width:${p.w}%;height:${p.h}%` : ""}` }, h("b", {}, String(i + 1))),
-      ),
-    );
+    const positions = pts.map((p) => `${p.x},${p.y},${p.w},${p.h}`);
+    if (!painted || painted.join("|") !== positions.join("|")) {
+      const added = painted && positions.length > painted.length && painted.every((p, i) => p === positions[i]);
+      const marks = pts.map((p, i) =>
+        h("span.sp-mark", { class: p.w || p.h ? "area" : "", style: `left:${p.x}%;top:${p.y}%;${p.w || p.h ? `width:${p.w}%;height:${p.h}%` : ""}` }, h("b", {}, String(i + 1))));
+      layer.replaceChildren(...marks);
+      if (added) {
+        for (const mark of marks.slice(painted.length)) {
+          play(mark, [{ opacity: 0.55, scale: 0.84 }, { opacity: 1, scale: 1 }], { duration: 200 });
+        }
+      }
+      painted = positions;
+    }
+    // Keep the text field under the caret while the note saves.
     if (Number(list.dataset.n) === pts.length && list.childElementCount === pts.length) return;
     list.dataset.n = String(pts.length);
     list.replaceChildren(

@@ -107,7 +107,7 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 /* ---- deck: a real stack. The row is as tall as the front card needs, but never taller than the room
    the screen leaves; the front card scrolls inside itself when its content is longer. */
 .sw-stack {
-  width: min(640px, 100%); min-height: 0; display: grid;
+  width: min(640px, 100%); min-height: 0; display: grid; position: relative;
   grid-template-rows: minmax(0, 1fr); padding-bottom: 30px;
 }
 .sw-stack > * { grid-area: 1 / 1; min-height: 0; }
@@ -125,30 +125,36 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   display: flex; flex-direction: column; gap: var(--space-4, 16px); padding: var(--pad) var(--pad) var(--space-4, 18px);
 }
 /* The shells behind: depth by scale, offset, a flatter shadow and less light. */
-.sw-card.back { pointer-events: none; }
+.sw-card.back {
+  pointer-events: none;
+  transform: translateY(calc(var(--depth) - var(--step-up) * var(--lift, 0))) scale(calc(var(--size) + .045 * var(--lift, 0)));
+  opacity: calc(var(--light) + .15 * var(--lift, 0));
+}
 .sw-card.back .sw-q { opacity: 0; }
-.sw-card.back.b1 { transform: translateY(15px) scale(0.955); opacity: 0.85; box-shadow: var(--glass-shadow, 0 12px 30px -14px rgba(20, 16, 12, 0.3)); }
-.sw-card.back.b2 { transform: translateY(29px) scale(0.91); opacity: 0.6; box-shadow: var(--shadow-1); }
-.sw-card.front { z-index: 2; transition: transform 0.28s var(--ease-out), opacity 0.28s; cursor: grab; }
-.sw-card.front.dragging { transition: none; cursor: grabbing; }
-.sw-card.front.enter { animation: sw-rise 0.32s var(--ease-out); }
-.sw-card.front.back-in { animation: sw-back 0.36s var(--ease-out); }
-.sw-card.front.high { border-color: var(--warn); }
-.sw-card.fly-left { transform: translateX(-125%) rotate(-18deg); opacity: 0; }
-.sw-card.fly-right { transform: translateX(125%) rotate(18deg); opacity: 0; }
-.sw-card.fly-up { transform: translateY(-110%) scale(0.92); opacity: 0; }
-@keyframes sw-rise { from { transform: translateY(15px) scale(0.955); opacity: 0.85; } }
-@keyframes sw-back { from { transform: translateX(-60%) rotate(-10deg); opacity: 0; } }
+.sw-card.back.b1 {
+  --depth: 15px; --step-up: 15px; --size: .955; --light: .85;
+  z-index: 1; box-shadow: var(--glass-shadow, 0 12px 30px -14px rgba(20, 16, 12, 0.3));
+}
+.sw-card.back.b2 { --depth: 29px; --step-up: 14px; --size: .91; --light: .6; box-shadow: var(--shadow-1); }
+.sw-card.front { z-index: 2; cursor: grab; }
+.sw-card.front.dragging { cursor: grabbing; }
+.sw-card.departing { position: absolute; inset: 0 auto auto 0; z-index: 3; pointer-events: none; }
+.sw-card.high { border-color: var(--warn); }
 
 .sw-stamp {
   position: absolute; top: 18px; z-index: 3; padding: 6px 12px; border: 2px solid; border-radius: 12px;
   font-weight: 750; font-size: var(--step-0, 15px);
   max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  background: var(--solid); pointer-events: none; opacity: 0; transition: opacity 0.1s;
+  background: var(--solid); pointer-events: none; opacity: 0;
 }
-.sw-stamp.l { right: 18px; color: var(--side-l); transform: rotate(6deg); opacity: var(--l, 0); }
-.sw-stamp.r { left: 18px; color: var(--side-r); transform: rotate(-6deg); opacity: var(--r, 0); }
-.sw-stamp.u { left: 50%; top: auto; bottom: 90px; color: var(--tx-mut); transform: translateX(-50%); opacity: var(--u, 0); }
+.sw-stamp.l { right: 18px; color: var(--side-l); transform: rotate(6deg); }
+.sw-stamp.r { left: 18px; color: var(--side-r); transform: rotate(-6deg); }
+.sw-stamp.u { left: 50%; top: auto; bottom: 90px; color: var(--tx-mut); transform: translateX(-50%); }
+.sw-card[data-pick="left"] .sw-stamp.l,
+.sw-card[data-pick="right"] .sw-stamp.r,
+.sw-card[data-pick="skip"] .sw-stamp.u { opacity: var(--intent, 1); }
+.sw-card[data-pick="left"] .sw-side.left,
+.sw-card[data-pick="right"] .sw-side.right { border-color: var(--c); background: var(--c-soft); }
 
 .sw-card-top { display: flex; align-items: center; gap: var(--space-2, 8px); font-size: var(--step--1, 13px); color: var(--tx-dim); }
 .sw-sec { font-weight: 600; color: var(--tx-mut); }
@@ -217,7 +223,7 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 
 .sw-explain {
   padding: var(--space-3, 12px) var(--space-4, 16px); border-radius: var(--r-md); background: var(--solid); font-size: var(--step--1, 14px);
-  box-shadow: inset 2px 0 0 var(--state-current, var(--info)); animation: sw-in 0.3s var(--ease-out); user-select: text;
+  box-shadow: inset 2px 0 0 var(--state-current, var(--info)); user-select: text;
 }
 .sw-explain .rich p:first-child { margin-top: 0; }
 .sw-explain .rich p:last-child { margin-bottom: 0; }
@@ -356,8 +362,8 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
   .sw-card { border-radius: 22px; }
   .sw-card-body { --pad: var(--space-4, 16px); padding: var(--pad) var(--pad) var(--space-3, 12px); gap: var(--space-3, 12px); }
   .sw-stack { padding-bottom: 22px; }
-  .sw-card.back.b1 { transform: translateY(11px) scale(0.955); }
-  .sw-card.back.b2 { transform: translateY(21px) scale(0.91); }
+  .sw-card.back.b1 { --depth: 11px; --step-up: 11px; }
+  .sw-card.back.b2 { --depth: 21px; --step-up: 10px; }
   .sw-sides:has(.with-media) { grid-template-columns: 1fr; }
   .sw-side { padding: var(--space-3, 12px); }
   .sw-side.right .sw-side-key { justify-self: start; }
@@ -378,11 +384,6 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 /* ---- the done screen of a swipe round lists the brief */
 .done-brief { list-style: none; width: 100%; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; text-align: left; }
 
-/* the agent adds cards while the user answers: they slide in behind the front card */
-.sw-card.back.arrive.b1 { animation: sw-arrive1 0.5s var(--ease-out); }
-.sw-card.back.arrive.b2 { animation: sw-arrive2 0.5s var(--ease-out) 0.08s backwards; }
-@keyframes sw-arrive1 { from { transform: translateY(60px) scale(0.86); opacity: 0; } }
-@keyframes sw-arrive2 { from { transform: translateY(70px) scale(0.8); opacity: 0; } }
 .sw-left-n.bump { animation: sw-bump 0.5s var(--ease-out); color: var(--accent-tx); }
 @keyframes sw-bump { 30% { transform: scale(1.18); } }
 .sw-delta { color: var(--accent-tx); background: var(--accent-soft, var(--surface-2)); border-color: transparent; font-weight: 600; }
@@ -394,8 +395,9 @@ body.swipe-mode .wrap { max-width: 1240px; padding: 0 var(--space-5, 20px); }
 .sw-from b { color: var(--tx); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sw-card.front, .sw-side, .sw-key { transition: none; }
-  .sw-card.front.enter, .sw-card.front.back-in, .sw-card.back.arrive { animation: none; }
+  .sw-side, .sw-key { transition: none; }
+  .sw-side:hover, .sw-side:active, .sw-key:active { transform: none; }
+  .sw-left-n.bump, .sw-delta.pop { animation: none; }
 }
 
 /* A finger has no ␣, ↵ or ⌫: on touch the middle keys show what they do, the two arrows stay (they are the swipe). */

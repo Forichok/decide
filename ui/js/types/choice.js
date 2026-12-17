@@ -1,10 +1,10 @@
 // choice.js — what single, multi and confirm share: the option cards, the
 // click that picks one, and the digest line. Not a type itself.
-// Imports only dom.js and md.js; the page's own strings and media renderer
-// come in on ctx (ctx.t, ctx.renderMedia), so this loads under Node.
+// The page's strings and media renderer come in on ctx, so this loads under Node.
 
 import { h, icon } from "../dom.js";
 import { md, mdInline } from "../md.js";
+import { play } from "../motion.js";
 import { defaultSelected, joinParts, ownPart, selectedPart } from "./shared.js";
 
 export const emptyChoice = (q) => ({ selected: defaultSelected(q) });
@@ -107,8 +107,15 @@ export const keys = {
 export function sync(card, q, a) {
   for (const el of card.querySelectorAll(".opt")) {
     const on = a.selected.includes(el.dataset.oid);
+    const changed = el.classList.contains("sel") !== on;
     el.classList.toggle("sel", on);
     el.setAttribute("aria-checked", String(on));
+    if (changed) {
+      play(el.querySelector(".mark"), on
+        ? [{ scale: 0.78 }, { scale: 1.12, offset: 0.6 }, { scale: 1 }]
+        : [{ scale: 1 }, { scale: 0.92, offset: 0.5 }, { scale: 1 }],
+      { duration: on ? 220 : 150 });
+    }
   }
 }
 

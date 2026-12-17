@@ -5,6 +5,7 @@
 
 import { h, icon } from "../dom.js";
 import { md, mdInline } from "../md.js";
+import { play } from "../motion.js";
 import { joinParts, ownPart, optionLabel } from "./shared.js";
 
 export const MAX_PAIRS = 12;
@@ -107,25 +108,28 @@ export function render(q, ctx) {
       }
     },
   });
+  let painted;
   root._paint = (a) => {
     const s = stateOf(q, a);
+    const key = JSON.stringify(s.pairs);
+    if (key === painted) return;
+    const entered = painted !== undefined;
+    const moveFocus = root.contains(document.activeElement) && document.activeElement !== root;
+    painted = key;
     const undo = s.pairs.length
       ? h("button.chip.ghost", { type: "button", html: `${icon("undo")}${t("versus.undo")}`, onclick: () => ctx.set(q.id, { pairs: s.pairs.slice(0, -1), flag: null }) })
       : null;
-    if (s.done) {
-      root.replaceChildren(
-        h("p.vs-count", {}, t("versus.won", optionLabel(q, s.winner))),
-        h("ol.vs-order", {}, s.order.map((id) => h("li", {}, optionLabel(q, id)))),
-        undo,
-      );
-      return;
-    }
+    const content = s.done
+      ? h("ol.vs-order", {}, s.order.map((id) => h("li", {}, optionLabel(q, id))))
+      : h("div.vs-pair", {}, side(s.next[0], "left"), h("span.vs-or", {}, t("versus.or")), side(s.next[1], "right"));
     root.replaceChildren(
-      h("p.vs-count", {}, t("versus.pair", s.pairs.length + 1, total)),
-      h("div.vs-pair", {}, side(s.next[0], "left"), h("span.vs-or", {}, t("versus.or")), side(s.next[1], "right")),
-      h("p.vs-hint", {}, t("versus.hint")),
+      h("p.vs-count", {}, s.done ? t("versus.won", optionLabel(q, s.winner)) : t("versus.pair", s.pairs.length + 1, total)),
+      content,
+      !s.done && h("p.vs-hint", {}, t("versus.hint")),
       undo,
     );
+    if (moveFocus) root.focus({ preventScroll: true });
+    if (entered) play(content, [{ opacity: 0.7, translate: "0 5px" }, { opacity: 1, translate: "0 0" }], { duration: 170 });
   };
   return root;
 }

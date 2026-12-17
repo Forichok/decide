@@ -19,6 +19,7 @@ import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
 import { reviewFile } from "../net.js";
 import { toast } from "../overlays.js";
+import { play, slideSelection } from "../motion.js";
 import { lexer } from "./syntax.js";
 import { intraline, splitTokens } from "./intraline.js";
 
@@ -473,7 +474,9 @@ export function composer(s) {
   );
   function pick(kind) {
     d.kind = kind;
-    for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
+    slideSelection(seg, () => {
+      for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
+    });
     text.placeholder = t(`cr.ph.${kind}`);
     send.textContent = t(d.edit ? "cr.save" : kind === "question" ? "cr.sendAsk" : "cr.add");
     hint.textContent = t(kind === "question" ? (s.listening ? "cr.hintAsk" : "cr.hintAskAway") : "cr.hintKeep");
@@ -530,7 +533,24 @@ export function paintNotes(s, el, piece) {
   }
 
   const lay = (cell, g) => {
-    cell.querySelector(".cr-list").replaceChildren(...g.list.map((c) => saved({ ...s, compose: (d) => s.compose({ ...d, view: piece.id }) }, c)));
+    const list = cell.querySelector(".cr-list");
+    const before = new Map(Array.from(list.children, node => [node.dataset.cm, node]));
+    const items = g.list.map(c => {
+      const signature = JSON.stringify([c.kind, c.text, c.reply, c.kind === "question" && !c.reply && s.listening]);
+      const old = before.get(c.id);
+      if (old?.signature === signature) return old;
+      const node = saved({ ...s, compose: (d) => s.compose({ ...d, view: piece.id }) }, c);
+      node.signature = signature;
+      return node;
+    });
+    if (items.length !== before.size || items.some((node, i) => node !== list.children[i])) {
+      list.replaceChildren(...items);
+      for (const node of items) {
+        const id = node.dataset.cm;
+        const fresh = s.arrivingComments?.has(id) ? node : s.arrivingReplies?.has(id) ? node.querySelector(".cr-reply") : null;
+        play(fresh, [{ opacity: .48, translate: "0 3px" }, { opacity: 1, translate: "0 0" }], { duration: 200 });
+      }
+    }
     const thread = cell.querySelector(".cr-findings");
     const ids = (g.findings ?? []).map(f => f.id);
     if (ids.length !== thread.children.length || ids.some((id, i) => thread.children[i]?.dataset.finding !== id)) {

@@ -1,6 +1,7 @@
 // scale — a number on a short scale. Engine side: lib/registry/types/scale.mjs.
 
 import { h } from "../dom.js";
+import { play } from "../motion.js";
 import { defaultSelected, joinParts, ownPart, recommendChoice } from "./shared.js";
 
 // A default naming options still preselects them, as it always did (a showIf may read it).
@@ -35,8 +36,10 @@ export const keys = {
 export function sync(card, q, a) {
   for (const el of card.querySelectorAll(".seg")) {
     const on = Number(el.dataset.v) === a.value;
+    const picked = on && !el.classList.contains("sel");
     el.classList.toggle("sel", on);
     el.setAttribute("aria-checked", String(on));
+    if (picked) play(el.querySelector(".seg-n"), [{ scale: 0.86 }, { scale: 1.09, offset: 0.6 }, { scale: 1 }], { duration: 190 });
   }
 }
 

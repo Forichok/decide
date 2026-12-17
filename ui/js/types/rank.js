@@ -2,6 +2,7 @@
 
 import { h, icon } from "../dom.js";
 import { md, mdInline } from "../md.js";
+import { motionAllowed, play } from "../motion.js";
 import { joinParts, ownPart, optionLabel } from "./shared.js";
 
 // The order starts with q.default, then the rest as written.
@@ -22,15 +23,13 @@ export const recommend = (q, a) => ({ ...a, touched: true });
 export const badge = (q, t) => t("badge.rank");
 
 export function sync(card, q, a) {
-  const rank = card.querySelector(".rank");
-  if (!rank) return;
-  rank.classList.toggle("touched", a.touched);
-  rank.querySelectorAll(".rank-item").forEach((li, i) => (li.querySelector(".pos").textContent = String(i + 1)));
+  card.querySelector(".rank")?._paint(a);
 }
 
 export function render(q, ctx) {
   const { t } = ctx;
   const list = h("ol.rank", { "aria-label": q.title });
+  const byId = new Map(q.options.map((o) => [o.id, o]));
   const move = (oid, delta) => {
     const order = [...ctx.answers[q.id].order];
     const i = order.indexOf(oid);
@@ -38,14 +37,19 @@ export function render(q, ctx) {
     if (i < 0 || j < 0 || j >= order.length) return;
     [order[i], order[j]] = [order[j], order[i]];
     ctx.set(q.id, { order, touched: true, flag: null });
-    paint();
     list.querySelector(`[data-oid="${CSS.escape(oid)}"]`)?.focus();
   };
   let dragging = null;
-  function paint() {
-    const byId = new Map(q.options.map((o) => [o.id, o]));
+  list._paint = (a) => {
+    list.classList.toggle("touched", a.touched);
+    const order = a.order.filter((oid) => byId.has(oid));
+    const rows = [...list.children];
+    if (rows.length === order.length && rows.every((row, i) => row.dataset.oid === order[i])) return;
+    const before = list.isConnected && motionAllowed()
+      ? new Map(rows.map((row) => [row.dataset.oid, row.getBoundingClientRect().top]))
+      : null;
     list.replaceChildren(
-      ...ctx.answers[q.id].order.map((oid, i) => {
+      ...order.map((oid, i) => {
         const o = byId.get(oid);
         return h(
           "li.rank-item",
@@ -58,7 +62,10 @@ export function render(q, ctx) {
               e.dataTransfer.effectAllowed = "move";
               e.currentTarget.classList.add("dragging");
             },
-            ondragend: (e) => e.currentTarget.classList.remove("dragging"),
+            ondragend: (e) => {
+              dragging = null;
+              e.currentTarget.classList.remove("dragging");
+            },
             ondragover: (e) => e.preventDefault(),
             ondrop: (e) => {
               e.preventDefault();
@@ -67,8 +74,8 @@ export function render(q, ctx) {
               const to = order.indexOf(oid);
               order.splice(order.indexOf(dragging), 1);
               order.splice(to, 0, dragging);
+              dragging = null;
               ctx.set(q.id, { order, touched: true, flag: null });
-              paint();
             },
             onkeydown: (e) => {
               if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -85,16 +92,21 @@ export function render(q, ctx) {
         );
       }),
     );
-    list.classList.toggle("touched", ctx.answers[q.id].touched);
-  }
-  paint();
+    if (!before?.size) return;
+    const shifts = [...list.children].map((row) => [row, before.get(row.dataset.oid) - row.getBoundingClientRect().top]);
+    for (const [row, dy] of shifts) {
+      if (Math.abs(dy) < 0.5) continue;
+      play(row, [
+        { translate: `0 ${dy}px`, backgroundColor: "var(--surface-solid)" },
+        { backgroundColor: "var(--surface-solid)", offset: 0.8 },
+        { translate: "0 0" },
+      ], { duration: 240 });
+    }
+  };
   const keep = h("button.chip.ghost", {
     type: "button",
     html: `${icon("check")}${t("rank.ok")}`,
-    onclick: () => {
-      ctx.set(q.id, { touched: true, flag: null });
-      paint();
-    },
+    onclick: () => ctx.set(q.id, { touched: true, flag: null }),
   });
   return h("div.rank-wrap", {}, list, keep);
 }

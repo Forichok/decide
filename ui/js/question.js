@@ -6,6 +6,7 @@ import { t } from "./i18n.js";
 import { md, mdInline } from "./md.js";
 import { compareButton } from "./compare-options.js";
 import { renderMedia } from "./media.js";
+import { resizePanel } from "./motion.js";
 import { renderInput, syncInput } from "./inputs.js";
 import { renderExtras, syncExtras } from "./extras.js";
 import { renderThread, syncThread } from "./dialog.js";
@@ -77,7 +78,7 @@ function renderMore(q, g, compare) {
     "aria-controls": `qm-${q.id}`,
     html: `${icon("chevron", "chev")}<span>${t("q.more")}</span>`,
     onclick: () => {
-      text.hidden = !text.hidden;
+      resizePanel(text.parentElement, () => { text.hidden = !text.hidden; });
       toggle.setAttribute("aria-expanded", String(!text.hidden));
       toggle.lastElementChild.textContent = t(text.hidden ? "q.more" : "q.less");
     },
@@ -155,8 +156,10 @@ function renderActions(q, ctx, quick) {
   return footer;
 
   function expand(open) {
-    panel.hidden = !open;
-    more.setAttribute("aria-expanded", String(open));
+    resizePanel(footer, () => {
+      panel.hidden = !open;
+      more.setAttribute("aria-expanded", String(open));
+    });
     if (open) {
       const bottom = document.querySelector("#bar")?.getBoundingClientRect().top || innerHeight;
       const rect = panel.getBoundingClientRect();
