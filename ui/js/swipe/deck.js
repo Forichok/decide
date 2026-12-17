@@ -4,13 +4,13 @@
 
 import { h, icon, $ } from "../dom.js";
 import { t } from "../i18n.js";
+import { play } from "../motion.js";
 import { FACETS } from "../question.js";
 import { backCard, frontCard } from "./card.js";
 import { confirmFinish, endCard } from "./end.js";
+import { animateFrom, depart, discard, pose } from "./motion.js";
 
-const FLY_MS = 320;
 const PRELOAD = 2; // cards behind the front one whose media loads ahead
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
 // A key of the strip: its keyboard key, its label, and a picture for touch screens, where the key means nothing.
 function keyBtn(cls, key, label, onclick, pic) {
@@ -35,7 +35,7 @@ export function createDeck(s) {
   const doneBanner = h("div.sw-banner", { hidden: true });
   let frontSig = null; // the front card is rebuilt only when what it shows changes
   let endSig = null; // the same for the end-of-deck card
-  let flight = null;
+  let promoting = null;
 
   // The key strip stays on one line: while it wraps, it drops labels a step at a time.
   function fitKeys() {
@@ -48,37 +48,79 @@ export function createDeck(s) {
   const keysFit = new ResizeObserver(() => fitKeys());
   keysFit.observe(stack);
 
-  function paint() {
+  function paint({ exit, enter, newReplies } = {}) {
     const { deck } = s;
     const q = s.queue();
     const top = q[0];
     doneBanner.hidden = !(deck.done && top);
     if (deck.done && top) doneBanner.replaceChildren(h("span", {}, t("sw.doneEarly")), h("button.btn.primary.sm", { type: "button", onclick: () => confirmFinish(s) }, t("sw.finish")));
+    const old = $(".sw-card.front", stack);
+    const oldEnd = $(".sw-end", stack);
+    const active = document.activeElement;
+    const hadFocus = old?.contains(active) || oldEnd?.contains(active);
+    const sameCard = Boolean(old && old.dataset.card === top?.id);
+    const changing = !sameCard;
+    const oldBacks = new Map([...stack.querySelectorAll(".sw-card.back")].map((el) => [el.dataset.card, el]));
+    const positions = changing ? new Map([...oldBacks].map(([id, el]) => [id, pose(el)])) : new Map();
+    const oldPose = old && pose(old);
+    if (changing) {
+      stack.style.removeProperty("--lift");
+      promoting = null;
+      if (old && exit) {
+        const transition = { card: top?.id };
+        promoting = transition;
+        depart(old, oldPose, exit, () => {
+          if (promoting === transition) promoting = null;
+        });
+      }
+    }
+    const returning = top && [...stack.querySelectorAll(".sw-card.departing")].find((el) => el.dataset.card === top.id);
+    const returnPose = returning && pose(returning);
+    if (returning) discard(returning);
+
     keys.hidden = !top;
     $(".sw-key.fold", keys).hidden = !(top && FACETS.some(([k]) => top[k]));
     fitKeys();
-    foot.replaceChildren(...(top ? [stopBtn] : []));
+    if (top && !foot.contains(stopBtn)) foot.append(stopBtn);
+    else if (!top) stopBtn.remove();
     if (!top) {
       frontSig = null;
-      // Rebuilt only when what it says changes: the note box keeps focus and caret while the user types.
       const sig = JSON.stringify([deck.done, s.server.digging || s.digging, s.server.thinking, s.listening]);
-      if (sig === endSig && $(".sw-end", stack)) return;
+      if (sig === endSig && oldEnd) return;
       endSig = sig;
-      return stack.replaceChildren(endCard(s));
+      if (old && !exit) discard(old);
+      for (const el of oldBacks.values()) discard(el);
+      oldEnd?.remove();
+      const end = endCard(s);
+      stack.prepend(end);
+      if (old || enter) animateFrom(end, { transform: "translateY(8px) scale(.99)", opacity: .35 }, { duration: 200 });
+      if (hadFocus || keys.contains(active)) ($("[data-autofocus]", end) || $("button", end))?.focus({ preventScroll: true });
+      return;
     }
     endSig = null;
+    oldEnd?.remove();
     s.readFor(top.id);
-    const back = q.slice(1, 3).map((c, i) => backCard(c, i + 1, s.arrived.has(c.id)));
+    q.slice(1, 3).forEach((c, i) => {
+      const depth = i + 1;
+      const existing = oldBacks.get(c.id);
+      const shell = existing || backCard(c, depth);
+      oldBacks.delete(c.id);
+      if (!existing) {
+        stack.prepend(shell);
+        if (s.arrived.has(c.id)) animateFrom(shell, { transform: "translateY(38px) scale(.88)", opacity: 0 }, { duration: 280 });
+      }
+      const oldDepth = shell.classList.contains("b1") ? 1 : 2;
+      if (oldDepth !== depth) {
+        shell.classList.replace(`b${oldDepth}`, `b${depth}`);
+        if (positions.has(c.id)) animateFrom(shell, positions.get(c.id));
+      }
+    });
+    for (const el of oldBacks.values()) discard(el);
     const recheck = s.isRecheck(top.id);
     const editing = s.editing?.id === top.id;
     const answers = s.answers();
     const sig = JSON.stringify([top, s.dialog.filter((d) => d.qid === top.id), s.asking === top.id, s.writing === top.id, s.askSending.has(top.id), deck.glossary, recheck, (editing || recheck) && answers[top.id], top.from && answers[top.from]]);
-    const old = $(".sw-card.front", stack);
-    let front = old;
-    if (!old || sig !== frontSig || old.dataset.card !== top.id || old.matches(".fly-left, .fly-right, .fly-up")) {
-      front = frontCard(s, top);
-      if (old?.dataset.card !== top.id) front.classList.add("enter");
-    }
+    const front = !old || !sameCard || sig !== frontSig ? frontCard(s, top) : old;
     frontSig = sig;
     if (recheck && !front.classList.contains("recheck")) {
       front.classList.add("recheck");
@@ -105,22 +147,40 @@ export function createDeck(s) {
       left.classList.add("bump");
       s.arrived = new Set(); // slide in once, not on every repaint
     }
-    if (front === old) {
-      for (const shell of [...stack.children]) if (shell !== front) shell.remove();
-      stack.prepend(...back.reverse());
-    } else {
-      const active = document.activeElement;
-      const hadFocus = old?.contains(active);
-      const sameCard = old?.dataset.card === top.id;
+    if (front !== old) {
       const body = $(".sw-card-body", front);
       const scroll = sameCard ? $(".sw-card-body", old).scrollTop : 0;
       const focusSelectors = [".sw-ask-input", ".sw-ask-send", ".sw-explain-btn", ".sw-edit-cancel"];
       const selector = sameCard && hadFocus && focusSelectors.find((sel) => active.matches(sel));
       const control = selector && $(selector, front);
-      stack.replaceChildren(...back.reverse(), front);
+      // A quick reply can beat the HTTP acknowledgement. Keep the same
+      // animation clock when closing the composer rebuilds this card.
+      const moving = new Map();
+      if (sameCard) for (const el of old.querySelectorAll("[data-reply]")) {
+        const move = el.getAnimations().find(a => a.id === "sw-reply");
+        if (move) moving.set(el.dataset.reply, move);
+      }
+      if (old && (!changing || !exit)) discard(old);
+      stack.append(front);
+      for (const el of front.querySelectorAll("[data-reply]")) {
+        const move = moving.get(el.dataset.reply);
+        if (move) move.effect.target = el;
+        else if (newReplies?.has(el.dataset.reply)) {
+          play(el, { opacity: [.25, 1], translate: ["0 5px", "0 0"] }, { id: "sw-reply", duration: 215 });
+        }
+      }
       body.scrollTop = scroll;
       if (hadFocus) (control || front).focus({ preventScroll: true });
       if (control instanceof HTMLTextAreaElement) control.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection);
+      if (changing && (old || oldEnd || enter)) {
+        const lift = enter === "undo" ? { transform: "translateY(-18px) scale(.97)", opacity: .5 }
+          : enter === "edit" || oldEnd ? { transform: "translateY(8px) scale(.985)", opacity: .45 }
+          : positions.get(top.id) || { transform: "translateY(12px) scale(.96)", opacity: .82 };
+        animateFrom(front, returnPose || lift);
+      } else if (sameCard && (oldPose.transform !== "none" || Number(oldPose.opacity) < 1)) {
+        stack.style.removeProperty("--lift");
+        animateFrom(front, oldPose);
+      }
     }
     preload(q.slice(1, 1 + PRELOAD));
   }
@@ -148,20 +208,18 @@ export function createDeck(s) {
     }
   }
 
-  function fly(side) {
-    const card = $(".sw-card.front", stack);
-    if (!card || reduced.matches) return Promise.resolve();
-    s.flying = true;
-    card.classList.add(`fly-${side === "skip" || side === "own" ? "up" : side}`);
-    flight = new Promise((resolve) =>
-      setTimeout(() => {
-        s.flying = false;
-        resolve();
-      }, FLY_MS),
-    );
-    return flight;
+  function focus(selector) {
+    const front = $(".sw-card.front", stack);
+    if (!front) return;
+    if (selector === ".sw-card.front") front.focus({ preventScroll: true });
+    else $(selector, front)?.focus();
   }
-
-  const focus = (selector) => $(selector, stack)?.focus({ preventScroll: selector === ".sw-card.front" });
-  return { stack, keys, foot, doneBanner, paint, fly, focus, afterFlight: () => flight, stop: () => keysFit.disconnect() };
+  function shown() {
+    const front = $(".sw-card.front", stack);
+    if (!front) return;
+    const id = front.dataset.card;
+    // A push can still become next while the previous card is leaving.
+    if (promoting?.card !== id || front.classList.contains("dragging") || s.asking === id || s.writing === id) return id;
+  }
+  return { stack, keys, foot, doneBanner, paint, focus, shown, stop: () => keysFit.disconnect() };
 }

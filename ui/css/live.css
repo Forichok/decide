@@ -21,7 +21,7 @@
 
 /* thread */
 .thread { display: grid; gap: 10px; }
-.msg { padding: 12px 14px; border-radius: 14px; font-size: 14.5px; line-height: 1.55; animation: pop 0.22s var(--ease-out); }
+.msg { padding: 12px 14px; border-radius: 14px; font-size: 14.5px; line-height: 1.55; }
 .msg.me { justify-self: end; max-width: 88%; background: var(--surface-2); color: var(--tx-mut); border-bottom-right-radius: 5px; }
 .msg.agent { background: var(--info-soft); border: 1px solid transparent; border-bottom-left-radius: 5px; display: grid; gap: 10px; }
 .msg-who { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; letter-spacing: 0.02em; color: var(--tx-dim); }

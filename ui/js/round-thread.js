@@ -106,8 +106,13 @@ function paint(s) {
     const ctx = { toast, closed, lightbox: (images, start) => openLightbox(images, start) };
     const pickedByReply = new Map(s.thread.filter(m => m.choice && m.picked !== undefined).map(m => [m.id, m.picked]));
     const messages = s.thread.map(m => roundMessage(m, ctx, (id, picked) => pick(s, id, picked), pickedByReply.get(m.replyTo)));
+    if (atBottom && s.log.dataset.loaded) {
+      const known = new Set([...s.log.children].map(node => node.dataset.message));
+      for (const msg of messages) if (!known.has(msg.dataset.message)) msg.classList.add('fresh-msg');
+    }
     s.log.replaceChildren(...(messages.length ? messages : [h('p.round-thread-empty', {}, t('thread.empty'))]));
     s.log.dataset.key = key;
+    if (s.loaded) s.log.dataset.loaded = 'true';
     if (atBottom) s.log.scrollTop = s.log.scrollHeight;
   }
   mark(s);

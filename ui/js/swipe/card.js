@@ -7,8 +7,8 @@ import { t } from "../i18n.js";
 import { md } from "../md.js";
 import { renderMedia } from "../media.js";
 import { FACETS } from "../question.js";
+import { bindDrag } from "./motion.js";
 
-const DRAG_PICK = 110;
 const inline = (s, text) => md(text, s.deck.glossary).replace(/^<p>|<\/p>$/g, "");
 
 // How an answer reads back: a side's label, the user's own words, or "skipped".
@@ -19,8 +19,8 @@ export function answerText(c, a) {
 }
 
 // A card behind the front one: only its title shows, faintly, so the stack reads as real cards.
-export function backCard(c, depth, arrived) {
-  return h(`div.sw-card.back.b${depth}${arrived ? ".arrive" : ""}`, { "aria-hidden": "true" }, h("div.sw-q", {}, c.title));
+export function backCard(c, depth) {
+  return h(`div.sw-card.back.b${depth}`, { dataset: { card: c.id }, "aria-hidden": "true" }, h("div.sw-q", {}, c.title));
 }
 
 export function frontCard(s, c) {
@@ -31,9 +31,9 @@ export function frontCard(s, c) {
   const card = h(
     `article.sw-card.front${c.stakes === "high" ? ".high" : ""}`,
     { dataset: { card: c.id, ...(editing ? { edit: editing.side } : {}) }, tabindex: "-1", "aria-labelledby": "sw-card-title" },
-    h("div.sw-stamp.l", {}, c.left.label),
-    h("div.sw-stamp.r", {}, c.right.label),
-    h("div.sw-stamp.u", {}, t("sw.skipped")),
+    h("div.sw-stamp.l", { "aria-hidden": "true" }, c.left.label),
+    h("div.sw-stamp.r", { "aria-hidden": "true" }, c.right.label),
+    h("div.sw-stamp.u", { "aria-hidden": "true" }, t("sw.skipped")),
     h(
       "div.sw-card-body",
       {},
@@ -125,7 +125,7 @@ function sideTile(s, c, side) {
 }
 
 function explainBox(s, d) {
-  return h("div.sw-explain", {}, d.ask && h("div.sw-explain-q", {}, d.ask), h("div.rich", { html: md(d.reply.text, s.deck.glossary) }), renderMedia(d.reply, s.media, d.qid));
+  return h("div.sw-explain", { dataset: { reply: d.id } }, d.ask && h("div.sw-explain-q", {}, d.ask), h("div.rich", { html: md(d.reply.text, s.deck.glossary) }), renderMedia(d.reply, s.media, d.qid));
 }
 
 function askBox(s, c) {
@@ -195,44 +195,4 @@ function ownBox(s, c) {
     input,
     h("div.sw-ask-row", {}, h("span.sw-ask-hint", {}, t("sw.ownHint")), h("button.btn.primary.sm", { type: "button", onclick: send }, t("sw.ownSend"))),
   );
-}
-
-// ---- drag: left / right picks a side. On touch, vertical movement scrolls the card.
-function bindDrag(s, card) {
-  let start = null;
-  card.addEventListener("pointerdown", (e) => {
-    if (!e.isPrimary || e.button !== 0 || e.target.closest("button, a, textarea, input, .media-stop, .sw-ask, .sw-explain, .sw-facets, .sw-edit-bar")) return;
-    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    card.setPointerCapture(e.pointerId);
-    card.classList.add("dragging");
-  });
-  card.addEventListener("pointermove", (e) => {
-    if (!start || e.pointerId !== start.id) return;
-    const dx = e.clientX - start.x;
-    const dy = e.pointerType === "touch" ? 0 : Math.min(0, e.clientY - start.y);
-    card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
-    card.style.setProperty("--l", String(Math.min(1, Math.max(0, -dx / DRAG_PICK))));
-    card.style.setProperty("--r", String(Math.min(1, Math.max(0, dx / DRAG_PICK))));
-    card.style.setProperty("--u", String(Math.abs(dx) < DRAG_PICK / 2 ? Math.min(1, Math.max(0, -dy / DRAG_PICK)) : 0));
-  });
-  const reset = (e) => {
-    if (!start || e.pointerId !== start.id) return;
-    const origin = start;
-    start = null;
-    card.classList.remove("dragging");
-    card.style.transform = "";
-    for (const v of ["--l", "--r", "--u"]) card.style.removeProperty(v);
-    return origin;
-  };
-  card.addEventListener("pointerup", (e) => {
-    const origin = reset(e);
-    if (!origin) return;
-    const dx = e.clientX - origin.x;
-    const dy = e.clientY - origin.y;
-    if (dx <= -DRAG_PICK) s.answer("left");
-    else if (dx >= DRAG_PICK) s.answer("right");
-    else if (e.pointerType !== "touch" && dy <= -DRAG_PICK && Math.abs(dx) < DRAG_PICK / 2) s.answer("skip");
-  });
-  card.addEventListener("pointercancel", reset);
-  card.addEventListener("lostpointercapture", reset);
 }

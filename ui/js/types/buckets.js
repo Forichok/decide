@@ -3,6 +3,7 @@
 
 import { h, icon } from "../dom.js";
 import { mdInline } from "../md.js";
+import { play } from "../motion.js";
 import { joinParts, ownPart, optionLabel } from "./shared.js";
 
 const blank = (q) => Object.fromEntries(q.buckets.map((b) => [b.id, []]));
@@ -137,8 +138,17 @@ export function render(q, ctx) {
     return col;
   });
   const root = h("div.buckets", { role: "group", "aria-label": q.title }, pool, h("div.bk-cols", { style: `--n:${cols.length}` }, cols));
+  let painted;
   function paint(a) {
     const b = normalise(q, a.buckets);
+    const key = JSON.stringify(b);
+    if (key === painted) {
+      const active = target(q, a);
+      for (const el of root.querySelectorAll(".bk-item")) el.setAttribute("aria-pressed", String(el.dataset.oid === active));
+      return;
+    }
+    painted = key;
+    const previous = new Map([...root.querySelectorAll(".bk-item")].map((el) => [el.dataset.oid, el.closest(".bk-list")?.dataset.bucket]));
     const loose = unplaced(q, a);
     pool.replaceChildren(...(loose.length ? loose.map((id) => chip(id, a)) : [h("span.bk-done", {}, t("buckets.allSorted"))]));
     cols.forEach((col, i) => {
@@ -149,6 +159,12 @@ export function render(q, ctx) {
           : [h("span.bk-empty", {}, t("buckets.drop"))]),
       );
     });
+    for (const el of root.querySelectorAll(".bk-item")) {
+      const id = el.dataset.oid;
+      if (previous.has(id) && previous.get(id) !== el.closest(".bk-list")?.dataset.bucket) {
+        play(el, [{ opacity: 0.65, scale: 0.94 }, { opacity: 1, scale: 1 }], { duration: 190 });
+      }
+    }
   }
   root._paint = paint;
   return root;

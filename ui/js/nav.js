@@ -4,6 +4,7 @@
 import { h, $, $$ } from "./dom.js";
 import { t } from "./i18n.js";
 import { isAnswered, isVisible, progressOf, segmentsOf } from "./logic.js";
+import { play } from "./motion.js";
 import { modalOpen } from "./overlays.js";
 
 export function renderToc(spec, go) {
@@ -58,7 +59,11 @@ export function syncProgress(spec, answers, current, go) {
   }
   const count = t("progress.count", answered, total);
   const barCount = $("#bar .bar-count");
-  if (barCount) barCount.textContent = answered === total ? t("progress.all") : count;
+  const nextCount = answered === total ? t("progress.all") : count;
+  if (barCount && barCount.textContent !== nextCount) {
+    if (barCount.textContent) play(barCount, { translate: ["0 3px", "0 0"], opacity: [.5, 1] }, { duration: 185 });
+    barCount.textContent = nextCount;
+  }
   const chip = $(".meta-row .chip.count");
   if (chip) chip.textContent = count;
   segs.forEach((g, i) => {

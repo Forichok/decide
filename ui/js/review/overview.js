@@ -5,6 +5,7 @@
 import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
+import { play } from "../motion.js";
 import { coverageCounts } from "./coverage.js";
 import { answerOf, decisionsOf, renderDecision } from "./decisions.js";
 import { renderResolutions } from "./resolved.js";
@@ -111,11 +112,13 @@ export function renderOverview(s) {
   const panelsEl = h("div.cr-report");
   let current = null;
   const show = key => {
+    const changed = current !== key;
     current = key;
     for (const [id, { button, panel }] of panels) {
       button.setAttribute("aria-expanded", String(key === id));
       panel.hidden = key !== id;
     }
+    if (changed) play(panels.get(key)?.panel, [{ opacity: .55 }, { opacity: 1 }], { duration: 160 });
   };
   const add = (key, panel, name, count, level = "") => {
     const id = panel.id || `cr-panel-${key}`;

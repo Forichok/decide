@@ -1,6 +1,7 @@
 // overlays.js — modal shell, image lightbox, review-before-send, keyboard help,
 // cancel confirmation and the toast.
 
+import { play, showLayer, dismissLayer } from "./motion.js";
 import { h, icon, $ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { mdInline } from "./md.js";
@@ -28,7 +29,7 @@ export function openModal(content, { wide = false, onClose } = {}) {
     box.setAttribute("aria-labelledby", title.id);
   }
   root.replaceChildren(box);
-  root.hidden = false;
+  showLayer(root);
   document.body.classList.add("locked");
   const onKey = (e) => {
     if (e.key === "Tab") {
@@ -50,9 +51,9 @@ export function openModal(content, { wide = false, onClose } = {}) {
     if (e.target === root) close();
   };
   function close() {
-    root.hidden = true;
-    root.replaceChildren();
-    document.body.classList.remove("locked");
+    if (closeCurrent !== close) return;
+    dismissLayer(root);
+    if (!closeBox) document.body.classList.remove("locked");
     document.removeEventListener("keydown", onKey, true);
     root.removeEventListener("click", onClick);
     closeCurrent = null;
@@ -63,7 +64,7 @@ export function openModal(content, { wide = false, onClose } = {}) {
   root.addEventListener("click", onClick);
   closeCurrent = close;
   // the top of a long modal stays in view; focus alone would scroll it to the button
-  requestAnimationFrame(() => (box.querySelector("[data-autofocus]") || box.querySelector("button"))?.focus({ preventScroll: true }));
+  requestAnimationFrame(() => closeCurrent === close && (box.querySelector("[data-autofocus]") || box.querySelector("button"))?.focus({ preventScroll: true }));
   return close;
 }
 
@@ -76,7 +77,7 @@ export function openZoom(content) {
   return close;
 }
 
-export const modalOpen = () => Boolean(closeCurrent) || !$("#lightbox").hidden;
+export const modalOpen = () => Boolean(closeCurrent || closeBox);
 
 // onAnnotate(file): enables the mark-up button; annotate: open straight in drawing mode.
 export function openLightbox(images, start, { onAnnotate, annotate = false, pick = null } = {}) {
@@ -84,7 +85,16 @@ export function openLightbox(images, start, { onAnnotate, annotate = false, pick
   const root = $("#lightbox");
   let i = start;
   let annotating = false;
-  const img = h("img.lb-img", { alt: "", onclick: () => img.classList.toggle("zoomed") });
+  const img = h("img.lb-img", { alt: "", onclick: () => {
+    const before = img.getBoundingClientRect();
+    img.classList.toggle("zoomed");
+    const after = img.getBoundingClientRect();
+    if (after.width && before.width && after.width !== before.width) {
+      play(img, { transformOrigin: ["0 0", "0 0"], transform: [
+        `translate(${before.x - after.x}px,${before.y - after.y}px) scale(${before.width / after.width})`, "none",
+      ] });
+    }
+  } });
   const cap = h("div.lb-cap");
   const count = h("div.lb-count");
   const open = h("a.lb-open", { target: "_blank", rel: "noopener", html: `${t("lb.original")}${icon("expand")}` });
@@ -107,6 +117,7 @@ export function openLightbox(images, start, { onAnnotate, annotate = false, pick
   const nav = (d) => {
     i = (i + d + images.length) % images.length;
     show();
+    play(img, { opacity: [.5, 1], translate: [`${d * 14}px 0`, "0 0"] });
   };
   function show() {
     img.src = images[i].src;
@@ -142,7 +153,7 @@ export function openLightbox(images, start, { onAnnotate, annotate = false, pick
     show();
   };
   view();
-  root.hidden = false;
+  showLayer(root);
   document.body.classList.add("locked");
   const onKey = (e) => {
     if (e.key === "Escape") close();
@@ -156,9 +167,9 @@ export function openLightbox(images, start, { onAnnotate, annotate = false, pick
     if (!annotating && (e.target === root || e.target.classList.contains("lb-stage"))) close();
   };
   function close() {
-    root.hidden = true;
-    root.replaceChildren();
-    document.body.classList.remove("locked");
+    if (closeBox !== close) return;
+    dismissLayer(root);
+    if (!closeCurrent) document.body.classList.remove("locked");
     document.removeEventListener("keydown", onKey, true);
     root.removeEventListener("click", onClick);
     closeBox = null;

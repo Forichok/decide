@@ -46,7 +46,6 @@ export function mountSwipe(round, env) {
     editing: null,
     savingEdit: false,
     note: "", // the closing note, shared by the done screen and the "Enough" dialog
-    flying: false,
     finishing: false,
     digging: false, // a "Dig deeper" request is on its way
     facetsOpen: false,
@@ -60,6 +59,7 @@ export function mountSwipe(round, env) {
   let answerSeq = round.seq;
   const writes = new Map();
   let deltaTimer = null;
+  let stopped = false;
 
   function remember(id) {
     const index = trail.indexOf(id);
@@ -154,8 +154,9 @@ export function mountSwipe(round, env) {
   };
   s.byId = () => new Map(s.deck.cards.map((c) => [c.id, c]));
   // Ghost cards (rules, the agent's push) leave the queue; answers to check come back at the end.
-  s.react = { restored: new Set(), kept: new Map() };
   const norm = (a) => (a ? { side: a.side, text: a.text } : a);
+  const staleSignatures = (view, answers) => new Map((view?.stale || []).map((id) => [id, sigOf(norm(answers[id]))]));
+  s.react = { restored: new Set(), kept: new Map(), viewSig: staleSignatures(s.server.view, s.server.answers) };
   s.states = () => {
     const a = s.answers();
     const view = s.server.view || {};
@@ -168,11 +169,12 @@ export function mountSwipe(round, env) {
     const a = s.answers();
     const states = s.states();
     const { open, recheck } = swipeQueues(s.deck, Object.fromEntries(Object.entries(a).map(([id, v]) => [id, norm(v)])), states);
+    const ready = recheck.filter((c) => !s.inflight.has(c.id));
     const i = s.pinned ? open.findIndex((c) => c.id === s.pinned) : -1;
     if (i > 0) open.unshift(...open.splice(i, 1));
     const edit = s.editing && a[s.editing.id] && !states.ghosts.has(s.editing.id) && s.byId().get(s.editing.id);
-    if (edit) return [edit, ...open, ...recheck.filter((c) => c.id !== edit.id)];
-    return [...open, ...recheck];
+    if (edit) return [edit, ...open, ...ready.filter((c) => c.id !== edit.id)];
+    return [...open, ...ready];
   };
   s.ghosts = () => swipeQueues(s.deck, {}, s.states()).ghosts.map((c) => ({ card: c, reason: s.states().ghosts.get(c.id) }));
   s.restore = (id) => {
@@ -233,7 +235,8 @@ export function mountSwipe(round, env) {
   $("#main").replaceChildren(h("section.sw", {}, brief.el, stage));
 
   // ---- painting
-  s.paint = function paint() {
+  s.paint = function paint(motion) {
+    if (stopped) return;
     const a = s.answers();
     const { deck } = s;
     const ghosts = s.states().ghosts;
@@ -249,7 +252,7 @@ export function mountSwipe(round, env) {
     confNum.textContent = `${deck.confidence}%`;
     paintPresence();
     brief.paint(a);
-    deckView.paint();
+    deckView.paint(motion);
     document.title = `${s.queue().length ? `(${s.queue().length}) ` : "✓ "}${deck.title} — decide`;
   };
 
@@ -260,9 +263,8 @@ export function mountSwipe(round, env) {
     status.replaceChildren(...(s.server.thinking && s.listening ? [h("span.sw-think", {}, h("span.sw-dots", {}, h("i"), h("i"), h("i")), t("sw.thinking"))] : []));
   }
 
-  // The front card's fold, unless the card is flying off.
   const frontFacets = () => {
-    const card = !s.flying && $(".sw-card.front");
+    const card = $(".sw-card.front", deckView.stack);
     return card && $(".sw-facets", card);
   };
   s.toggleFacets = () => {
@@ -295,8 +297,7 @@ export function mountSwipe(round, env) {
     s.persist();
   }
 
-  s.edit = async (id) => {
-    if (s.flying) await deckView.afterFlight();
+  s.edit = (id) => {
     const savedAnswer = s.answers()[id];
     if (s.finishing || s.savingEdit || !savedAnswer || s.states().ghosts.has(id)) return;
     if (!s.editing) s.editing = { id, asking: s.asking, writing: s.writing };
@@ -305,21 +306,21 @@ export function mountSwipe(round, env) {
     s.writing = s.draft(id, "own").trim() || (savedAnswer.side === "own" && !hasQuestion) ? id : null;
     s.asking = !s.writing && hasQuestion ? id : null;
     s.persist();
-    s.paint();
+    s.paint({ enter: "edit" });
     deckView.focus(".sw-card.front");
   };
 
   s.closeEdit = () => {
     if (!s.editing || s.savingEdit) return;
     leaveEdit();
-    s.paint();
+    s.paint({ enter: "edit" });
     if (s.queue().length) deckView.focus(".sw-card.front");
     else history.focus({ preventScroll: true });
   };
 
   s.answer = async function answer(side, text) {
     const c = s.queue()[0];
-    if (!c || s.flying || s.finishing || s.savingEdit) return;
+    if (!c || s.finishing || s.savingEdit) return;
     readTick();
     const ms = reading.card === c.id ? Math.round(reading.ms) : undefined;
     const ownDraft = s.draft(c.id, "own");
@@ -365,19 +366,16 @@ export function mountSwipe(round, env) {
       remember(c.id);
       s.react.kept.set(c.id, sigOf(norm(old)));
       keepAnswer(round.id, c.id).catch(() => {});
-      await deckView.fly(side);
-      return s.paint();
+      return s.paint({ exit: side });
     }
     const choice = side === "own" ? { side, text, at: Date.now() } : { side, at: Date.now() };
     remember(c.id);
-    // Sent before the card flies off, so the daemon knows which card is on screen next as soon as possible.
     const sent = writeCard(c.id, choice, () => old ? sendSwipe({ card: c.id, undo: true }).then(send) : send());
-    sent.catch(() => {}); // the animation finishes before the error is shown
-    await deckView.fly(side);
-    s.paint();
+    s.paint({ exit: side });
     try {
       await sent;
       clearOwn();
+      s.paint();
     } catch (e) {
       if (side === "own" && e.status !== 409 && !s.asking && !s.writing && s.queue()[0]?.id === c.id) {
         s.writing = c.id;
@@ -401,8 +399,7 @@ export function mountSwipe(round, env) {
     s.pinned = id;
     s.persist();
     const sent = writeCard(id, { undo: true }, () => sendSwipe({ card: id, undo: true }));
-    s.paint();
-    $(".sw-card.front", deckView.stack)?.classList.add("back-in");
+    s.paint({ enter: "undo" });
     try {
       await sent;
     } catch (e) {
@@ -414,7 +411,7 @@ export function mountSwipe(round, env) {
 
   s.openAsk = ({ keyboard = false } = {}) => {
     const c = s.queue()[0];
-    if (!c || !round.live || s.flying || s.finishing || s.savingEdit) return;
+    if (!c || !round.live || s.finishing || s.savingEdit) return;
     if (s.asking === c.id) return s.closeComposer("ask");
     s.asking = c.id;
     s.writing = null;
@@ -425,7 +422,7 @@ export function mountSwipe(round, env) {
 
   s.openOwn = () => {
     const c = s.queue()[0];
-    if (!c || s.flying || s.finishing || s.savingEdit) return;
+    if (!c || s.finishing || s.savingEdit) return;
     if (s.writing === c.id) return s.closeComposer("own");
     s.writing = c.id;
     s.asking = null;
@@ -542,12 +539,15 @@ export function mountSwipe(round, env) {
       const had = new Set(s.dialog.filter((d) => d.reply).map((d) => d.id));
       s.dialog = next;
       const top = s.queue()[0];
-      for (const d of next.filter((x) => x.reply && !had.has(x.id) && x.qid !== top?.id)) toast(t("toast.replied", s.byId().get(d.qid)?.title || d.qid));
-      s.paint();
+      const newReplies = next.filter((d) => d.reply && !had.has(d.id));
+      for (const d of newReplies) {
+        if (d.qid !== top?.id) toast(t("toast.replied", s.byId().get(d.qid)?.title || d.qid));
+      }
+      s.paint({ newReplies: new Set(newReplies.map((d) => d.id)) });
     },
     setDeck(next, view, seq) {
       const a = s.answers();
-      const shown = !s.flying && $(".sw-card.front", deckView.stack)?.dataset.card;
+      const shown = deckView.shown();
       const before = new Set(s.deck.cards.map((c) => c.id));
       const after = new Set(next.cards.map((c) => c.id));
       const added = next.cards.filter((c) => !before.has(c.id)).map((c) => c.id);
@@ -555,12 +555,13 @@ export function mountSwipe(round, env) {
       s.deck = next;
       if (view) {
         s.server = { ...view, answers: s.server.answers };
+        s.react.viewSig = staleSignatures(view.view, view.answers);
         confirmAnswers(view.answers, seq);
       }
       // The card the user is reading stays in front, even if the push landed before the daemon heard the last answer.
       if (shown && s.queue().some((c) => c.id === shown) && s.queue()[0].id !== shown) s.pinned = shown;
       if (added.length || removed) announce(added, removed);
-      if (!s.flying) s.paint(); // answer() repaints once the card has flown off
+      s.paint();
     },
     setListening(on) {
       s.listening = on;
@@ -569,6 +570,8 @@ export function mountSwipe(round, env) {
     },
     finish: () => (s.deck.done && !s.queue().length ? s.finish() : confirmFinish(s)),
     stop({ settled = false } = {}) {
+      stopped = true;
+      clearTimeout(deltaTimer);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("visibilitychange", readTick);
       if (settled) seen.drop();

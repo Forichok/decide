@@ -2,6 +2,7 @@
 // SSE (new rounds arrive in this same tab), wires keys, theme, file drops and
 // the review → submit flow. Swipe rounds mount their own screen (swipe.js).
 
+import { play } from "./motion.js";
 import { $, $$, icon } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import * as net from "./net.js";
@@ -77,6 +78,9 @@ function paintTheme() {
 }
 function syncTheme(saved = true) {
   paintTheme();
+  for (const glyph of $$(".icon-btn.theme svg")) {
+    play(glyph, { transform: ["rotate(-38deg) scale(.7)", "none"], opacity: [.55, 1] });
+  }
   $("[data-theme-form]")?.dispatchEvent(new CustomEvent("decide-theme", { detail: { choice: themeChoice(), saved } }));
 }
 function toggleTheme() {
@@ -156,6 +160,8 @@ function showRound(data) {
   const mount = { swipe: mountSwipe, review: mountReview, visual: mountVisual }[data.mode] || mountRound;
   app.round = mount(data, e);
   syncRail();
+  // Fade content only on navigation. No transforms on ancestors of fixed bars.
+  play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
 }
 
 function showDone(id, result, spec = null) {
@@ -270,6 +276,7 @@ function showJournal() {
   app.done = null;
   hideBar();
   $("#main").replaceChildren(renderJournal(env()));
+  play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
   document.title = `${t("journalPage.title")} — decide`;
   window.scrollTo({ top: 0 });
   syncRail();
@@ -304,6 +311,7 @@ function showSettings() {
   app.done = null;
   hideBar();
   $("#main").replaceChildren(renderSettings(env()));
+  play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
   document.title = `${t("settings.title")} — decide`;
   window.scrollTo({ top: 0 });
   syncRail();
@@ -432,7 +440,17 @@ function onStatus(ok) {
 
 function renderDoneView() {
   const { id, result } = app.done;
-  $("#main").replaceChildren(renderDone(result, env()));
+  const view = renderDone(result, env());
+  const ring = $(".ring", view);
+  const state = ring.className;
+  $("#main").replaceChildren(view);
+  if (app.done.lastRing !== state) {
+    app.done.lastRing = state;
+    play(ring, [
+      { scale: ".78", opacity: .35 }, { scale: "1.045", offset: .62 }, { scale: "1", opacity: 1 },
+    ], { duration: 355 });
+    if (state === "ring") ring.classList.add("arrived");
+  }
   const title = result?.cancelled ? "title.cancelled" : offline ? "title.file" : deliveryOf(id).delivered ? "title.sent" : "title.saved";
   document.title = `${t(title)} — decide`;
 }
@@ -454,7 +472,7 @@ function review() {
     toast(t("check.refuse", unchecked.length));
     return app.round.openCheck();
   }
-  const open = $("#overlay .review .btn.primary");
+  const open = $("#overlay:not([inert]) .review .btn.primary");
   if (open) return open.click();
   const r = app.round;
   openReview({ spec: r.activeSpec(), answers: r.answers, comment: r.comment().trim(), onSend: send, onJump: go, askName: offline ? { value: answererName() } : null });

@@ -1,6 +1,7 @@
 // round.js — one round on screen: answer state, the ctx object the question
 // widgets talk to, sections, the closing comment block and the bottom bar.
 
+import { motionAllowed } from "./motion.js";
 import { h, icon, $, $$ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { md } from "./md.js";
@@ -183,7 +184,7 @@ export function mountRound(data, env) {
       Object.assign(answers[qid], emptyAnswer(qById.get(qid)), { condition: "", revisit: "" });
       syncAll();
       persist(qid);
-      card(qid)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      card(qid)?.scrollIntoView({ block: "center", behavior: motionAllowed() ? "smooth" : "auto" });
     },
     removeFile(qid, path) {
       answers[qid].attachments = answers[qid].attachments.filter((p) => p !== path);
