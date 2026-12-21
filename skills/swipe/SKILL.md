@@ -1,6 +1,6 @@
 ---
 name: swipe
-description: Run a thorough interview as a deck of two-sided cards the user answers with the arrow keys, while a brief of decisions, risks and open questions grows beside the deck. Use when the user types /decide:swipe, asks to be questioned in detail ("допроси меня", "ask me everything", "grill me") before work starts, or hands you a vague idea that needs many small decisions rather than a few big ones.
+description: Plan or triage tracker issues with one native card per issue. Run a thorough interview as a deck of two-sided cards the user answers with the arrow keys, while a brief of decisions, risks and open questions grows beside the deck. Use when the user types /decide:swipe, asks to be questioned in detail ("допроси меня", "ask me everything", "grill me") before work starts, or hands you a vague idea that needs many small decisions rather than a few big ones.
 ---
 
 # decide:swipe — interview by cards
@@ -25,6 +25,26 @@ a card that needs a paragraph of reading, three options or a scale belongs in
 
 Use plain `/decide` instead when there are a few real forks with three or more
 options, or when the user needs to compare mockups side by side.
+
+## Planning from a tracker
+
+Read permitted issue details with the available integration, including Trailby.
+Reuse the [issue catalogue](../decide/spec.md#tracker-issues) in `spec.issues`.
+For each task, give the card its own ID and a reference, for example
+`{id:"plan-1", title:"Take this week?", issueRefs:"TB-14", left:"Later", right:"Plan"}`.
+One reference on the card opens Focus. Put the proposed next step in the
+title and the most useful fact from the issue in `tldr`. The header already
+shows the project, key, status and priority. A bar chart with two comparable
+values shows their difference inline. Leave it out without measured values.
+Sides and brief points can also have `issueRefs`. The user can open a card
+or follow a blocker without choosing. Use the refs in answer batches to
+identify what they chose. A vote alone gives no permission to edit the tracker.
+
+For fresh details, send `patch` with `ops:[{upsertIssues:[{id,...fields}]}]`
+before `push` refers to a new issue. You can also send the patch with
+`explain` and attach the card to your reply. Omit inaccessible fields.
+A URL alone stays in `links`. For reading without a choice, use `ask`
+with `browse:true`.
 
 ## The round conversation
 
@@ -166,6 +186,7 @@ Each side tile holds one heavy visual at most.
 | `diff` | `{before, after, lang?, labels?}` | Two versions of a text or code. Shown side by side on wide screens and unified on phones and in side tiles. Up to 400 lines; cut it to the part that matters. |
 | `mermaid` | diagram source | A flow or structure: "Keep this order?". |
 | `code` | `{lang, text}` | A snippet both sides are about. |
+| `issueRefs` | `"TB-14"` or a list of IDs | Open a task from `spec.issues` in the deck. |
 | `links` | `[{url, label}]` | Where to read more. Not a substitute for showing it. |
 
 Pick the lightest kind that settles the question: a sentence in `detail`

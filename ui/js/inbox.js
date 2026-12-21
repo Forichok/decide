@@ -43,6 +43,7 @@ const modeLabel = (row) => t(row.mode === "visual" ? "va.title" : row.mode === "
 
 function progressLine(row) {
   const { answered, total } = progressOf(row);
+  if (row.browse) return h("div.ib-meta", {}, h("span.ib-count", {}, t("browse.count", total)));
   // A review counts chapters read, not questions answered.
   const text = row.mode === "visual" ? t("va.taskProgress", answered ?? 0, total) : row.mode === "review" ? t("inbox.chapters", answered ?? 0, total) : answered === null ? t("inbox.total", total) : t("inbox.progress", answered, total);
   const frac = answered === null || !total ? 0 : Math.min(1, answered / total);

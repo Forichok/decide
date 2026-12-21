@@ -2,6 +2,7 @@
 // point, and the grouped list that draws them. The panel of a round is `taskPanel`; the swipe deck's own
 // column (swipe/brief.js) builds on `briefGroups`.
 
+import { issueCards } from "./issues/index.js";
 import { h, icon } from "./dom.js";
 import { t } from "./i18n.js";
 import { md } from "./md.js";
@@ -26,7 +27,7 @@ export function briefGroups(items, glossary, { seen = new Set(), markNew = false
           const key = `${kind}:${b.text}`;
           const isNew = markNew && !seen.has(key);
           seen.add(key);
-          return h(`li.sw-item${isNew ? ".new" : ""}`, { html: md(b.text, glossary) });
+          return h(`li.sw-item${isNew ? ".new" : ""}`, { html: md(b.text, glossary) }, issueCards(b, { compact: true }));
         }),
       ),
     );

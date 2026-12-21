@@ -23,6 +23,19 @@ in it, so commit before you call `review`.
 Use plain `/decide` to explore alternatives before implementation. In a review,
 ask yes/no questions about behaviour already present in the change.
 
+## Requirements from a tracker
+
+When a change refers to a task, fetch the permitted details with your tracker
+tool, including Trailby. Use native [issues](../decide/spec.md#tracker-issues)
+by default. Put each task in `spec.issues` once and add `issueRefs` to each
+relevant chapter. Use top-level `issueRefs` for requirements shared by the
+whole review. Quote only supplied acceptance criteria in `criteria`. Keep your
+assessment under `agent`. Keep a URL-only reference as a link.
+
+If the owner asks about a requirement, reply with `explain` and `issueRefs`.
+You can add `patch: {ops:[{upsertIssues:[{id,...fields}]}]}` to refresh
+the task. The commit snapshot stays fixed. A verdict only applies to this review.
+
 ## The round conversation
 
 “Write to the agent” in the top bar opens a conversation about the whole

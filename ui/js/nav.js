@@ -112,7 +112,7 @@ export function trackCurrent(onChange) {
 export function bindKeys(api) {
   const handler = (e) => {
     const typing = e.target.closest?.("input, textarea, select, [role=combobox], [contenteditable]");
-    if (e.defaultPrevented || e.isComposing) return;
+    if (e.defaultPrevented || e.isComposing || e.target.closest?.("dialog.issue-dialog")) return;
     if (!modalOpen() && api.canFind() && ((e.metaKey || e.ctrlKey) && e.code === "KeyK" || !typing && e.key === "/")) {
       e.preventDefault();
       api.find();

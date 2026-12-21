@@ -6,6 +6,7 @@ import { h, icon } from "../dom.js";
 import { t } from "../i18n.js";
 import { md } from "../md.js";
 import { renderMedia } from "../media.js";
+import { issueCards, issueShortcuts } from "../issues/index.js";
 import { FACETS } from "../question.js";
 import { bindDrag } from "./motion.js";
 
@@ -24,12 +25,15 @@ export function backCard(c, depth) {
 }
 
 export function frontCard(s, c) {
+  const focus = c.issueRefs?.length === 1;
+  const [toggle, facets] = facetsBox(s, c, focus);
+  const media = focus ? { ...c, issueRefs: [] } : c;
   const replies = s.dialog.filter((d) => d.qid === c.id);
   const waitingReply = replies.some((d) => !d.reply);
   const asking = s.asking === c.id;
   const editing = s.editing?.id === c.id ? s.answers()[c.id] : null;
   const card = h(
-    `article.sw-card.front${c.stakes === "high" ? ".high" : ""}`,
+    `article.sw-card.front${focus ? ".sw-focus" : ""}${c.stakes === "high" ? ".high" : ""}`,
     { dataset: { card: c.id, ...(editing ? { edit: editing.side } : {}) }, tabindex: "-1", "aria-labelledby": "sw-card-title" },
     h("div.sw-stamp.l", { "aria-hidden": "true" }, c.left.label),
     h("div.sw-stamp.r", { "aria-hidden": "true" }, c.right.label),
@@ -40,6 +44,7 @@ export function frontCard(s, c) {
       h(
         "div.sw-card-top",
         {},
+        focus && issueCards(c, { focus: true }),
         c.section && h("span.sw-sec", {}, c.section),
         c.stakes === "high" && h("span.badge.warn", { html: `${icon("alert")}${t("sw.high")}` }),
         h("span.sw-left-n", {}, t("sw.leftN", s.queue().length)),
@@ -62,9 +67,11 @@ export function frontCard(s, c) {
       waitingReply && h("div.sw-explain.wait", { role: "status" }, h("span.sw-dots", { "aria-hidden": "true" }, h("i"), h("i"), h("i")), t("sw.explaining")),
       c.tldr && h("div.sw-tldr.rich", { html: md(c.tldr, s.deck.glossary) }),
       c.body && h("div.sw-body.rich", { html: md(c.body, s.deck.glossary) }),
-      facetsBox(s, c),
+      !focus && [toggle, facets],
       // No `canMark` in this context: pictures on a card zoom, they have no mark-up mode here.
-      renderMedia(c, s.media, c.id),
+      renderMedia(media, s.media, c.id, { focus }),
+      focus && h("div.sw-task-tools", {}, issueShortcuts(c.issueRefs[0]), toggle),
+      focus && facets,
       h("div.sw-sides", {}, sideTile(s, c, "left"), sideTile(s, c, "right")),
       s.writing === c.id
         ? ownBox(s, c)
@@ -86,9 +93,9 @@ function fromLine(s, c) {
 
 // The answers to "what, how, why, what for, what happens" fold under the question. Open or
 // folded stays the same from card to card: whoever opened it once wants it on the next one too.
-function facetsBox(s, c) {
+function facetsBox(s, c, focus) {
   const facets = FACETS.filter(([k]) => c[k]);
-  if (!facets.length) return null;
+  if (!facets.length) return [];
   const grid = h(
     "div.facets.sw-facets",
     { hidden: !s.facetsOpen },
@@ -97,7 +104,7 @@ function facetsBox(s, c) {
   const toggle = h(
     "button.explain-toggle.sw-facets-toggle",
     { type: "button", "aria-expanded": String(s.facetsOpen), onclick: () => s.toggleFacets() },
-    h("span", { html: `${icon("chevron", "chev")}${t("facet.more", facets.map(([, l]) => l.toLowerCase()).join(" · "))}` }),
+    h("span", { html: `${icon("chevron", "chev")}${focus ? t("sw.keyFacets") : t("facet.more", facets.map(([, l]) => l.toLowerCase()).join(" · "))}` }),
     h("kbd", {}, "␣"),
   );
   return [toggle, grid];

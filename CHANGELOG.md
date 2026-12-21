@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.5.0](https://github.com/Forichok/decide/releases/tag/v3.5.0) · 2026-12-21
+
+- Ask your agent to show issues from any tracker it can read, including Trailby, Jira and GitHub Issues. Search descriptions and comments, group the table by assignee or follow a blocker and return with Esc. You can browse without voting.
+- Plan one issue at a time in Swipe. Focus puts the next step, status and priority on one card. Open the discussion, compare two measurements or type your own answer. Your choices stay in decide.
+- Open the same issue from a question, an option or an agent reply. In code and visual reviews, check acceptance criteria beside the change.
+- Export a collection to a self-contained HTML file. It includes the supplied issues, comments and embedded images, so check who can read them before sharing.
+
+Try the [five-page demo](https://github.com/Forichok/decide/blob/v3.5.0/scripts/demo-issues.mjs) with `node scripts/demo-issues.mjs`. It uses 24 fictional issues and needs no tracker credentials.
+
+[Changes since 3.4.0](https://github.com/Forichok/decide/compare/v3.4.0...v3.5.0)
+
 ## [3.4.0](https://github.com/Forichok/decide/releases/tag/v3.4.0) · 2026-12-17
 
 - Swipe again or press Backspace while the previous card is still moving. If a save fails during a recheck, the card returns with its previous answer.

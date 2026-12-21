@@ -78,7 +78,7 @@ export function render(q, ctx) {
               ctx.set(q.id, { order, touched: true, flag: null });
             },
             onkeydown: (e) => {
-              if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+              if (!e.target.closest(".issue-cards") && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                 e.preventDefault();
                 move(oid, e.key === "ArrowUp" ? -1 : 1);
               }
@@ -86,7 +86,7 @@ export function render(q, ctx) {
           },
           h("span.grip", { html: icon("grip") }),
           h("span.pos", {}, String(i + 1)),
-          h("div.rank-body", {}, h("div.opt-label", { html: mdInline(o.label, ctx.glossary) }), o.detail && h("div.opt-detail.rich", { html: md(o.detail, ctx.glossary) })),
+          h("div.rank-body", {}, h("div.opt-label", { html: mdInline(o.label, ctx.glossary) }), o.detail && h("div.opt-detail.rich", { html: md(o.detail, ctx.glossary) }), ctx.issueCards?.(o, { compact: true })),
           h("button.icon-btn", { type: "button", title: t("rank.upTitle"), "aria-label": t("rank.up"), html: icon("up"), onclick: () => move(oid, -1) }),
           h("button.icon-btn", { type: "button", title: t("rank.downTitle"), "aria-label": t("rank.down"), html: icon("down"), onclick: () => move(oid, 1) }),
         );

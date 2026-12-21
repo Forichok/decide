@@ -122,7 +122,7 @@ export function mountReview(round, env) {
   // Comments and questions as one list: a question is a dialog entry, with the agent's reply once it came.
   s.notes = () => [
     ...s.rv.comments,
-    ...s.dialog.filter((d) => d.ask).map((d) => ({ id: d.id, kind: "question", hunk: d.qid, line: d.line, side: d.side, text: d.ask, reply: d.reply?.text || "" })),
+    ...s.dialog.filter((d) => d.ask).map((d) => ({ id: d.id, kind: "question", hunk: d.qid, line: d.line, side: d.side, text: d.ask, reply: d.reply?.text || "", issueRefs: d.reply?.issueRefs })),
   ];
   s.notesOf = (hunk) => s.notes().filter((c) => c.hunk === hunk);
   s.counts = () => {

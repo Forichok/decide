@@ -1,3 +1,4 @@
+import { issueCards } from "../issues/index.js";
 import { h, icon } from "../dom.js";
 import { t } from "../i18n.js";
 import { mdInline } from "../md.js";
@@ -27,7 +28,7 @@ export function openHistory(s) {
           h("span.sw-history-answer", {}, answerText(card, answer)),
         ),
         h("span.sw-history-edit", {}, t("sw.historyEdit"), h("span", { html: icon("right") })),
-      ));
+      ), issueCards(answer, { compact: true }));
     })) : h("p.sw-history-empty", {}, t("sw.historyEmpty")),
   ));
 }

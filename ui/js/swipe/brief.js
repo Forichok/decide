@@ -3,13 +3,20 @@
 
 import { h, icon } from "../dom.js";
 import { t } from "../i18n.js";
+import { issueCards } from "../issues/index.js";
 import { briefGroups } from "../brief.js";
 import { answerText } from "./card.js";
 
 export function createBrief(s) {
   const body = h("div.sw-brief-body");
-  const toggle = h("button.sw-brief-toggle", { type: "button", onclick: () => el.classList.toggle("open") });
+  const toggle = h("button.sw-brief-toggle", {
+    type: "button", "aria-label": t("sw.brief"), "aria-expanded": "false", onclick: () => setOpen(!el.classList.contains("open")),
+  });
   const el = h("aside.sw-brief", { "aria-label": t("sw.brief") }, toggle, body);
+  function setOpen(open) {
+    el.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  }
   const shown = new Set();
   let first = true;
 
@@ -28,7 +35,7 @@ export function createBrief(s) {
             {},
             freshIds.map((id) => {
               const c = cards.get(id);
-              return h("li.sw-item.raw", {}, h("span.t", {}, c?.title || id), h("span.ans", {}, answerText(c, a[id])));
+              return h("li.sw-item.raw", {}, h("span.t", {}, c?.title || id), h("span.ans", {}, answerText(c, a[id])), issueCards(a[id], { compact: true }));
             }),
           ),
         )
@@ -48,10 +55,11 @@ export function createBrief(s) {
           ),
         )
       : null;
-    const empty = !deck.brief.length && !fresh;
+    const empty = !deck.brief.length && !fresh && !deck.issueRefs?.length;
     body.replaceChildren(
       ...[
         h("div.sw-brief-head", {}, h("div.sw-brief-label", {}, t("sw.brief")), deck.goal && h("h2.sw-goal", {}, deck.goal)),
+        issueCards(deck),
         ...groups,
         fresh,
         ghostBox,
@@ -62,5 +70,5 @@ export function createBrief(s) {
     first = false;
   }
 
-  return { el, paint };
+  return { el, paint, setOpen, toggle };
 }

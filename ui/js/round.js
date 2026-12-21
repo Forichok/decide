@@ -5,6 +5,7 @@ import { motionAllowed } from "./motion.js";
 import { h, icon, $, $$ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { md } from "./md.js";
+import { issueCards } from "./issues/index.js";
 import { renderMedia } from "./media.js";
 import { hasQuick, quickEdits } from "./quick.js";
 import { questionFinder } from "./jump.js";
@@ -14,7 +15,7 @@ import { noteArea, paintFiles } from "./extras.js";
 import { credit, renderHeader } from "./header.js";
 import { renderToc, syncProgress, syncToc, trackCurrent } from "./nav.js";
 import { openLightbox, openModal, openZoom, toast } from "./overlays.js";
-import { emptyAnswer, isResolved, isVisible, progress, withRecommendation } from "./logic.js";
+import { emptyAnswer, isResolved, isVisible, progress, withLists, withRecommendation } from "./logic.js";
 import { askAgent, holdReload, keepAnswer, markSeen, restoreItem, sendWords, uploadFile } from "./net.js";
 import { seenReporter, watchSeen } from "./seen.js";
 import { paintRemoved, paintState, resolve, sigOf } from "./states.js";
@@ -87,6 +88,7 @@ export function mountRound(data, env) {
     // The type modules (ui/js/types) load under Node, so the page's own strings and media renderer come in here.
     t,
     renderMedia,
+    issueCards,
     answers,
     live,
     // An exported file has no daemon to keep attachments: no file buttons, no mark-up.
@@ -581,15 +583,6 @@ export function mountRound(data, env) {
       if (settled) s.ui.quick.clear();
     },
   };
-}
-
-// A patch that came in raw (not through the patch tool) may lack the list fields the widgets read.
-const LISTS = ["tags", "pros", "cons", "metrics", "images", "video", "links"];
-function withLists(item) {
-  const out = { ...item };
-  for (const k of ["images", "video", "links", "showIf", "dependsOn", "default"]) if (!Array.isArray(item[k])) out[k] = [];
-  if (Array.isArray(item.options)) out.options = item.options.map((o) => ({ ...Object.fromEntries(LISTS.filter((k) => !Array.isArray(o?.[k])).map((k) => [k, []])), ...o }));
-  return out;
 }
 
 // Folds view.items into spec.questions in place: a changed item replaces its question, an added one is

@@ -117,7 +117,7 @@ test("tools/list has the eleven 2.1 tools plus lint, stop, rules, patch, review,
     assert.deepEqual(now.inputSchema.required ?? [], old.name === "explain" ? ["round", "text"] : old.inputSchema.required ?? [], `${old.name}: required`);
     // 3.0 added one parameter to export, last: outside (a file outside the project).
     // 3.0 also added push's reason and keepAnswers (push runs through the patch engine).
-    const added = old.name === "export" ? ["outside"] : old.name === "explain" ? ["patch", "choice"] : old.name === "push" ? ["reason", "keepAnswers"] : [];
+    const added = old.name === "export" ? ["outside"] : old.name === "explain" ? ["patch", "choice", "issueRefs"] : old.name === "push" ? ["reason", "keepAnswers"] : [];
     assert.deepEqual(Object.keys(now.inputSchema.properties), [...Object.keys(old.inputSchema.properties), ...added], `${old.name}: parameter names, in order`);
     if (old.name === "ask" || old.name === "swipe") {
       assert.ok(now.description.startsWith(old.description), `${old.name}: description starts as before`);
@@ -130,16 +130,31 @@ test("tools/list has the eleven 2.1 tools plus lint, stop, rules, patch, review,
       assert.ok(now.inputSchema.properties.spec.description.startsWith(old.inputSchema.properties.spec.description.slice(0, 20)));
     } else {
       if (old.name === "explain") assert.equal(now.description, "Reply under an item, or omit question for the round dialog. Use askId to answer a message; omit it to write first. Accepts markdown, all media and a two-button choice.");
+      else if (old.name === "export") assert.equal(now.description, old.description.replace("Pass round to export an open round, or spec/specPath to export without opening a page. Then end your turn; when the files come back, call import.", "Pass round to export an open round, or spec/specPath to export directly. For questions, wait for the files and call import. A browse collection includes all issues for offline reading and produces no answers."));
       else if (old.name === "wait") assert.equal(now.description, old.description.replace("or a question the user asked you (answer it with explain, then wait again),", "or a question the user asked you (answer it with explain, then wait again), or a round message (follow its instructions),"));
       else assert.equal(now.description, old.description, `${old.name}: description`);
       const { outside: _added, ...kept } = now.inputSchema.properties;
       // 3.0 added explain's optional patch.
-      const { patch: _patch, choice: _choice, ...keptExplain } = now.inputSchema.properties;
+      const { patch: _patch, choice: _choice, issueRefs: _refs, ...keptExplain } = now.inputSchema.properties;
       const { reason: _reason, keepAnswers: _keep, ...keptPush } = now.inputSchema.properties;
       const props = old.name === "export" ? kept : old.name === "explain" ? keptExplain : old.name === "push" ? keptPush : now.inputSchema.properties;
-      assert.equal(canon({ ...now.inputSchema, properties: props, ...(old.name === "explain" ? { required: old.inputSchema.required } : {}) }), canon(old.inputSchema), `${old.name}: schema`);
+      const expected = structuredClone(old.inputSchema);
+      if (old.name === "push") expected.properties.brief.items.properties.issueRefs = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] };
+      assert.equal(canon({ ...now.inputSchema, properties: props, ...(old.name === "explain" ? { required: old.inputSchema.required } : {}) }), canon(expected), `${old.name}: schema`);
     }
   }
+});
+
+test("tools teach browse, local references and updates without tracker writes", () => {
+  const byName = Object.fromEntries(toolList().map(tool => [tool.name, tool]));
+  for (const name of ["ask", "swipe", "visual", "review"]) {
+    assert.match(byName[name].description, /issueRefs/);
+    assert.ok(byName[name].inputSchema.properties.spec.properties.issues);
+  }
+  assert.match(byName.ask.description, /browse/);
+  assert.match(byName.patch.description, /upsertIssues/);
+  assert.match(byName.explain.inputSchema.properties.patch.description, /upsertIssues/);
+  assert.deepEqual(parseArgv(["explain", "1-ab", "--issue-refs", "JD-1", "--issue-refs", "JD-2"]).args.issueRefs, ["JD-1", "JD-2"]);
 });
 
 test("the spec property of ask and swipe is the registry's schema, built when asked, with its $defs at the tool's root", () => {

@@ -3,6 +3,7 @@
 // down to what the agent reads. The digest is always in English: it is for
 // the agent, whatever language the page and the questions are in.
 
+import { answerIssues } from "./issues/model.js";
 import { recommendedIds } from "./types/shared.js";
 import { typeOf } from "./types/index.js";
 
@@ -79,6 +80,15 @@ export function segmentsOf(spec, answers, current) {
   });
 }
 
+// Give partially supplied patch items the same lists in live rounds and exports.
+const LISTS = ["tags", "pros", "cons", "metrics", "images", "video", "links"];
+export function withLists(item) {
+  const out = { ...item };
+  for (const k of ["images", "video", "links", "showIf", "dependsOn", "default"]) if (!Array.isArray(item[k])) out[k] = [];
+  if (Array.isArray(item.options)) out.options = item.options.map((o) => ({ ...Object.fromEntries(LISTS.filter((k) => !Array.isArray(o?.[k])).map((k) => [k, []])), ...o }));
+  return out;
+}
+
 export function withRecommendation(q, a) {
   return typeOf(q).recommend?.(q, a, recommendedIds(q)) ?? a;
 }
@@ -99,7 +109,11 @@ export function finalizeAnswers(spec, answers, { fill = false } = {}) {
     }
     const r = compact(q, a);
     if (auto) r.auto = true;
-    if (Object.keys(r).length || q.type !== "text") out[q.id] = r;
+    if (Object.keys(r).length || q.type !== "text") {
+      const refs = spec.issues && answerIssues(q, r).issueRefs;
+      if (refs?.length) r.issueRefs = refs;
+      out[q.id] = r;
+    }
   }
   return out;
 }
@@ -184,7 +198,9 @@ export function digest(spec, result) {
     const r = answers[q.id];
     if (!r) continue;
     n += 1;
-    lines.push(`${n}. [${q.id}] ${q.title} → ${answerText(q, r)}`);
+    const refs = spec.issues && answerIssues(q, r).issueRefs;
+    const context = refs?.length ? " [" + refs.join(", ") + "]" : "";
+    lines.push(`${n}. [${q.id}]${context} ${q.title} → ${answerText(q, r)}`);
     // The "none of these" note is already part of the line above.
     if (r.note && r.flag !== "none") lines.push(`   ✎ ${r.note.replace(/\n/g, "\n     ")}`);
     for (const f of r.attachments || []) lines.push(`   📎 ${f}`);

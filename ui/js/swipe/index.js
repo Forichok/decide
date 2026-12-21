@@ -80,6 +80,10 @@ export function mountSwipe(round, env) {
   }
 
   function writeCard(id, choice, send) {
+    if (!choice.undo) {
+      const card = s.byId().get(id);
+      choice.issueRefs = [...new Set([card, card?.[choice.side]].flatMap(node => node?.issueRefs ?? []))];
+    }
     s.inflight.set(id, choice);
     const previous = writes.get(id);
     const sent = (previous ? previous.catch(() => {}) : Promise.resolve()).then(send).finally(() => {
@@ -215,7 +219,9 @@ export function mountSwipe(round, env) {
   }, h("span", { html: icon("history") }), counter, shortCount);
   const presence = h("span.chip.static.presence");
   const status = h("div.sw-status", { "aria-live": "polite" });
+  const ticks = h("div.sw-progress", { "aria-hidden": "true" });
   const delta = h("span.chip.static.sw-delta", { hidden: true, "aria-live": "polite" });
+  const meta = h("div.meta-row.sw-meta", {}, history, delta, presence, status);
   const stage = h(
     "div.sw-stage",
     {},
@@ -224,15 +230,20 @@ export function mountSwipe(round, env) {
       "header.sw-top",
       {},
       h("h1.sw-title", {}, s.deck.title),
+      ticks,
       confidence,
-      h("div.meta-row.sw-meta", {}, history, delta, presence, status),
+      meta,
     ),
     deckView.doneBanner,
     deckView.stack,
     deckView.keys,
     deckView.foot,
   );
-  $("#main").replaceChildren(h("section.sw", {}, brief.el, stage));
+  const root = h("section.sw", {}, brief.el, stage);
+  $("#main").replaceChildren(root);
+  root.addEventListener("pointerdown", e => {
+    if (!brief.el.contains(e.target)) brief.setOpen(false);
+  });
 
   // ---- painting
   s.paint = function paint(motion) {
@@ -243,6 +254,23 @@ export function mountSwipe(round, env) {
     const live = deck.cards.filter((c) => !ghosts.has(c.id));
     if (s.editing && (ghosts.has(s.editing.id) || !a[s.editing.id] || !s.byId().has(s.editing.id))) leaveEdit();
     const answered = live.filter((c) => a[c.id]).length;
+    const top = s.queue()[0];
+    const focus = top?.issueRefs?.length === 1;
+    if (root.classList.contains("sw-focused") !== focus) {
+      root.classList.toggle("sw-focused", focus);
+      brief.setOpen(false);
+      if (focus) meta.append(brief.el);
+      else root.prepend(brief.el);
+    }
+    if (focus) {
+      const count = Math.min(live.length, 100);
+      if (ticks.childElementCount !== count) ticks.replaceChildren(...Array.from({ length: count }, () => h("i")));
+      const position = Math.floor(live.indexOf(top) * count / live.length);
+      [...ticks.children].forEach((tick, i) => {
+        const card = live[Math.floor(i * live.length / count)];
+        tick.className = i === position ? "current" : a[card.id] ? "past" : "";
+      });
+    }
     counter.textContent = t("sw.count", answered, live.length);
     shortCount.textContent = `${t("sw.historyShort")} ${answered}/${live.length}`;
     confidence.hidden = !deck.confidence;
@@ -499,6 +527,14 @@ export function mountSwipe(round, env) {
   const onKey = (e) => {
     // ⌘↵ comes through main.js (finish below); the rest is ours.
     if (e.target.closest?.("input, textarea, [contenteditable]") || modalOpen() || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (brief.el.classList.contains("open") && brief.toggle.getClientRects().length) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        brief.setOpen(false);
+        brief.toggle.focus();
+      }
+      return;
+    }
     // Space folds the answers, but leaves a focused button, link or video and pages without a fold alone.
     if (e.key === "Enter" && e.target.closest?.("button, a, summary")) return;
     if (e.key === " ") {

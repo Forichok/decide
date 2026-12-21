@@ -97,7 +97,7 @@ export function render(q, ctx) {
   let dragging = null;
   const chip = (oid, a) => {
     const o = byId.get(oid);
-    return h(
+    const pick = h(
       "button.bk-item",
       {
         type: "button",
@@ -116,6 +116,8 @@ export function render(q, ctx) {
       },
       h("span.bk-label", { html: mdInline(o.label, ctx.glossary) }),
     );
+    const issues = ctx.issueCards?.(o, { compact: true });
+    return issues ? h("div.option-with-issues", {}, pick, issues) : pick;
   };
   const drop = (bucket) => ({
     ondragover: (e) => e.preventDefault(),

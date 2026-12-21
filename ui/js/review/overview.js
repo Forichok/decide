@@ -2,6 +2,7 @@
 // agent's overview (why, risks that jump to their chapter, the checks as it ran them), the rail of
 // chapters on the left and the verdict bar at the bottom.
 
+import { issueCards } from "../issues/index.js";
 import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
@@ -148,6 +149,7 @@ export function renderOverview(s) {
   add("details", details, t("cr.report.details"));
   const overview = h("section.cr-overview", { id: "cr-overview", tabindex: "-1", dataset: { stop: "overview" } },
     h("div.cr-ch-head", {}, summary, h("span.cr-said", {}, t("cr.said"))),
+    issueCards(spec, { criteria: true }),
     s.route?.preview, tabs, panelsEl,
   );
   overview.show = key => {

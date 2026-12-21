@@ -99,8 +99,49 @@ decide is for the rounds that need more than that.
   writes code. For a short interview, `/decide <topic>`; for a thorough one
   with dozens of small questions, `/decide:swipe`.
 
-Keep a single yes/no in chat. decide is for two or more choices that change
-the result.
+Keep a single yes/no in chat.
+
+## Read issues from any tracker
+
+Ask your agent to “show me the MCP issues in JD”. It reads the trackers it
+can access, including Trailby, Jira, GitHub Issues, GitLab, Linear, YouTrack
+and internal systems. You can read the whole collection without voting.
+
+Press `/` to search titles, descriptions and comments. Use `↑` and `↓` to
+move between issues. Follow a blocker across trackers, then press `Esc` to
+return to your place. Switch to the table to group the list by assignee or
+compare priorities. Ask the agent for a missing discussion from the issue itself.
+
+For a planning pass, ask “Which ones should we take this week?” Swipe opens
+each issue in Focus. Read the next step, open the discussion or check a linked
+pull request. Press `←` for **Later**, `→` for **Plan** or `Enter` to write your
+own next step. Open the brief to see your decisions so far.
+
+The same issue can appear in a question, an option or a reply. Review and
+Visual show its acceptance criteria alongside the code or captures.
+
+Try all five pages with `node scripts/demo-issues.mjs` from a checkout with
+Node and Git. Open the printed local URLs. All [24 issues](examples/issues.questions.json)
+are fictional. The demo runs without tracker credentials or a listening agent.
+Press `Ctrl+C` to stop it.
+
+```json
+{
+  "title": "MCP in JD",
+  "browse": true,
+  "issues": [
+    { "tracker": "Jira", "key": "JD-4488", "title": "Avoid duplicate writes",
+      "relations": [{ "kind": "blockedBy", "ref": "TB-14" }] },
+    { "tracker": "Trailby", "key": "TB-14", "title": "Keep the call ID on reconnect" }
+  ]
+}
+```
+
+The [issue format](skills/decide/spec.md#tracker-issues) is the same in MCP
+and the CLI. The page reads a local copy. Only a click opens a tracker link.
+Changes in decide leave the source issues untouched. An exported collection
+includes all supplied issues, comments and embedded images, so check the
+recipients' access before sharing it.
 
 ## How
 
