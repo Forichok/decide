@@ -1,0 +1,229 @@
+/* One issue is the card itself. Keep regular interviews and comparisons in
+   their normal two-column layout when a mixed deck moves on. */
+.sw-progress { display: none; }
+.sw.sw-focused {
+  --sw-w: 750px;
+  --card-bg: linear-gradient(125deg, var(--surface-3), var(--surface-2) 85%);
+  --card-edge: var(--line-strong);
+  --card-shadow: inset 0 1px var(--glass-hl), var(--shadow-3);
+  --card-blur: none;
+  display: block; padding: 0;
+}
+:root[data-theme="light"] .sw-focused { --card-bg: linear-gradient(125deg, var(--surface), var(--surface-solid)); }
+.sw-focused .sw-stage {
+  display: flex; padding: 12px 0 18px; height: 100%; gap: 12px;
+}
+.sw-focused .sw-stage > * { order: 0; }
+.sw-focused .sw-stage > .eyebrow { margin: 0; }
+.sw-focused .sw-top { margin-top: auto; grid-template-columns: minmax(0, auto) minmax(28px, 1fr) auto; gap: 12px; }
+.sw-focused .sw-title { font-size: 15px; color: var(--tx-mut); line-height: 1.3; overflow-wrap: anywhere; }
+.sw-focused .sw-meta { grid-column: 3; gap: 6px; align-items: center; }
+.sw-focused .sw-conf { grid-row: 2; }
+.sw-focused .sw-status:empty { display: none; }
+.sw-focused .sw-count { display: none; }
+.sw-focused .sw-history-short { display: inline; }
+.sw-focused .sw-progress i:nth-child(12n+1):not(.current) { height: 10px; }
+.sw-focused .sw-history-trigger { background: transparent; padding: 5px 6px; min-height: 32px; border: 0; color: var(--tx-mut); }
+.sw-focused .sw-progress { display: flex; align-items: center; justify-content: space-between; gap: 1px; min-width: 0; height: 16px; }
+.sw-progress i { flex: 1 1 0; max-width: 18px; height: 7px; background: var(--line-strong); border-radius: 2px; }
+.sw-progress .current { background: var(--accent); height: 14px; }
+.sw-progress .past { background: var(--accent-line); }
+.sw-focused .sw-meta .sw-brief {
+  position: relative; z-index: 6; display: block; align-self: center; margin: 0; padding: 0; max-height: none;
+  overflow: visible; border-radius: 12px; box-shadow: none; font-weight: normal; text-align: left;
+}
+.sw-focused .sw-brief-toggle {
+  display: flex; align-items: center; gap: 7px; width: auto; min-height: 34px; padding: 0 11px;
+  color: var(--tx); font: 550 13px/1.3 var(--font); cursor: pointer; border: 0; background: transparent; border-radius: inherit;
+}
+.sw-focused .sw-brief-toggle .i { width: 16px; height: 16px; }
+.sw-focused .sw-brief-toggle .n { color: var(--tx-mut); }
+.sw-focused .sw-brief-body {
+  display: none; position: absolute; top: calc(100% + 6px); left: auto; right: 0;
+  width: min(390px, 100vw - 42px); max-height: 62dvh; overflow: auto; overscroll-behavior: contain;
+  padding: 20px; border: 1px solid var(--line-strong); border-radius: 16px;
+  background: var(--solid); box-shadow: var(--shadow-3);
+}
+.sw-focused .sw-brief.open .sw-brief-body { display: block; }
+.sw-focused .sw-brief.open .chev { transform: rotate(180deg); }
+
+/* Title and buttons are in normal flow. Long text, replies, and an open
+   composer share one scroller, so controls never cover a link. */
+.sw-focused .sw-stack { padding-bottom: 24px; }
+.sw-focused .sw-card.b1 { --depth: 12px; }
+.sw-focused .sw-card.b2 { --depth: 22px; }
+.sw-focus .sw-card-body {
+  --pad: clamp(20px, 3.2vw, 36px);
+  padding: clamp(20px, 3.7vh, 32px) var(--pad) var(--pad);
+  gap: clamp(14px, 2.2vh, 20px);
+}
+.sw-focus .sw-card-body > * { flex: none; }
+.sw-focus .sw-card-top { flex-wrap: wrap; }
+.sw-focus .sw-left-n { display: none; }
+.sw-focus .sw-card-top .issue-cards { flex: 1 1 100%; }
+.sw-focus .issue-card[data-focus] {
+  display: flex; flex-wrap: wrap; align-items: center; padding: 0; gap: 8px 14px;
+  background: transparent; border: 0; border-radius: 6px;
+}
+.sw-focus .issue-card[data-focus]:hover { color: var(--accent-tx); }
+.sw-focus .issue-card[data-focus] .issue-id { font-size: 14px; font-weight: 560; gap: 8px; color: inherit; }
+.sw-focus .issue-card[data-focus] .issue-key { font-size: 14px; color: inherit; }
+.sw-focus .issue-project + .issue-key::before { content: "/"; margin-right: 8px; color: var(--tx-dim); }
+.sw-focus .issue-card[data-focus] .issue-meta { margin-left: auto; }
+.sw-focus .issue-card[data-focus] .issue-status { font-size: 13px; padding: 4px 9px; }
+.sw-focus .issue-card[data-focus] .issue-name { width: 100%; font-size: 14px; font-weight: 500; color: var(--tx-mut); }
+.sw-focus:has(.sw-tldr) .issue-card[data-focus] .issue-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.sw-focus .sw-question-head { align-items: start; justify-content: space-between; gap: 16px; }
+.sw-focus .sw-q {
+  font-size: clamp(25px, min(3.2vw, 4.5vh), 37px); font-weight: 680;
+  letter-spacing: -.032em; line-height: 1.15; text-wrap: balance;
+}
+.sw-focus .sw-explain-btn { margin: 0; }
+.sw-focus .sw-tldr { font-size: clamp(15px, 2.1vh, 17px); line-height: 1.5; text-wrap: pretty; }
+.sw-focus .sw-task-tools, .sw-focus .issue-shortcuts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sw-focus .sw-task-tools { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+.sw-focus .issue-shortcuts { flex: 1; }
+.sw-focus .issue-shortcuts button, .sw-focus .sw-facets-toggle {
+  display: inline-flex; gap: 6px; align-items: center; padding: 2px; min-height: 32px; color: var(--tx-mut);
+  font: 500 14px/1.3 var(--font); background: transparent; cursor: pointer; border: 0;
+}
+.sw-focus .issue-shortcuts button:first-child { font-weight: 600; margin-right: auto; color: var(--tx); }
+.sw-focus .issue-shortcuts button[data-jump="changes"] > span:not(.i-wrap), .sw-focus .sw-facets-toggle kbd { display: none; }
+.sw-focus .issue-shortcuts button[hidden] { display: none; }
+.sw-focus .issue-shortcuts button:hover, .sw-focus .sw-facets-toggle:hover { color: var(--accent-tx); }
+.sw-focus .issue-shortcuts :is(.i,.i-wrap) { width: 17px; height: 17px; }
+.sw-focus .issue-shortcuts b { font-weight: 550; font-variant-numeric: tabular-nums; }
+.sw-focus .sw-facets-toggle { align-self: center; }
+.sw-focus .sw-facets-toggle span { text-transform: capitalize; }
+.sw-focus .sw-sides:not(:has(.with-media)) { position: static; padding: 0; margin: 0; background: transparent; }
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side {
+  min-height: 58px; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--tx) 8%, var(--surface-2)); box-shadow: inset 0 1px var(--glass-hl), var(--shadow-1);
+}
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side-pick {
+  grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 7px; justify-items: center; align-items: center; text-align: center;
+}
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side-label { grid-area: 1 / 2; font-size: 17px; padding: 0; }
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side-key {
+  grid-area: 1 / 1; justify-self: center; margin: 0; height: 26px; width: 28px;
+  background: transparent; border: 1px solid var(--line-strong); color: inherit; font: 500 17px/1 var(--font);
+}
+.sw-focus .sw-sides:not(:has(.with-media)) .right .sw-side-key { grid-column: 3; }
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side-detail { grid-column: 1 / -1; color: inherit; }
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side-rec { top: 50%; transform: translateY(-50%); color: inherit; }
+.sw-focus .sw-sides:not(:has(.with-media,.rec)) .right,
+.sw-focus .sw-sides:not(:has(.with-media)) .rec {
+  color: var(--on-accent); border-color: transparent;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 83%, var(--tx)), var(--accent));
+}
+.sw-focus .sw-sides:not(:has(.with-media)) .sw-side:hover { border-color: var(--accent-line); filter: brightness(1.07); }
+.sw-focus .sw-own, .sw-focused .sw-key:is(.left,.right,.fold,.down) { display: none; }
+.sw-focused .sw-keys { gap: clamp(10px, 2vw, 26px); flex-wrap: nowrap; }
+.sw-focused .sw-key {
+  flex: none; flex-direction: row-reverse; gap: 7px; min-height: 38px; min-width: 0; padding: 5px;
+  color: var(--tx-mut); border: none; background: transparent; backdrop-filter: none;
+}
+.sw-focused .sw-key.own { order: -1; }
+.sw-focused .sw-key span::first-letter { text-transform: uppercase; }
+.sw-focused .sw-key kbd { padding: 4px; background: var(--surface-2); border: 1px solid var(--line-strong); }
+.sw-focused .sw-key:hover { color: var(--tx); }
+.sw-focused .sw-foot { margin-bottom: auto; }
+.sw-focused .sw-stop { font-size: 13px; color: var(--tx-dim); }
+
+.sw-comparison {
+  display: grid; grid-template-columns: fit-content(30%) 1fr fit-content(30%); align-items: center;
+  margin: 3px 0 6px; padding-right: 38px; gap: 9px 16px; font-size: 13px; color: var(--tx-mut);
+}
+.sw-comparison figcaption { grid-column: 1 / -1; font-weight: 600; }
+.sw-comparison b { text-align: right; font-variant-numeric: tabular-nums; color: var(--tx); }
+.sw-comparison .media-zoom { top: calc(50% - 13px); right: 0; }
+.sw-rail { display: flex; height: 9px; overflow: hidden; border-radius: 3px; background: var(--line); }
+.sw-rail i { background: color-mix(in srgb, var(--tx) 72%, var(--chart-3)); }
+.sw-rail .extra { background: repeating-linear-gradient(120deg, var(--accent) 0 3px, var(--accent-line) 3px 5px); }
+
+@media (max-width: 900px) {
+  .sw-focused .sw-stage { gap: 8px; padding: 8px 0; }
+  .sw-focused .sw-top { grid-template-columns: minmax(0,1fr) auto; gap: 5px; }
+  .sw-focused .sw-meta { grid-column: 2; }
+  .sw-focused .sw-progress { grid-column: 1 / -1; height: 10px; }
+  .sw-focused .sw-conf { grid-row: 3; }
+  .sw-focused .sw-title { font-size: 14px; }
+  .sw-focused .sw-history-trigger { padding: 3px; }
+  .sw-focused .sw-brief-toggle { min-height: 38px; padding: 0 8px; }
+  .sw-focused .sw-brief-toggle :is(.n,.chev) { display: none; }
+  .sw-focus .sw-card-body { padding: 20px; gap: 13px; }
+  .sw-focus .sw-card-top .issue-card[data-focus] { gap: 7px; }
+  .sw-focus .issue-card[data-focus] :is(.issue-key,.issue-id,.issue-priority,.issue-status) { font-size: 12px; }
+  .sw-focus .issue-card[data-focus] :is(.issue-meta,.issue-id) { gap: 6px; }
+  .sw-focus .issue-card[data-focus] .issue-status { padding: 3px 6px; }
+  .sw-focus .sw-q { font-size: clamp(23px,6.5vw,29px); }
+  .sw-focus .sw-explain-btn { width: 36px; height: 36px; margin: -4px; }
+  .sw-focus .sw-task-tools { padding-top: 6px; gap: 6px; }
+  .sw-focus .issue-shortcuts { gap: 8px; }
+  .sw-focus .issue-shortcuts button, .sw-focus .sw-facets-toggle { font-size: 13px; min-height: 40px; }
+  .sw-focus .issue-shortcuts button[data-jump="comments"] > span:not(.i-wrap) { display: none; }
+  .sw-focus .sw-sides:not(:has(.with-media)) .sw-side { padding: 10px; min-height: 52px; border-radius: 14px; }
+  .sw-focus .sw-sides:not(:has(.with-media)) .sw-side-pick { display: flex; flex-direction: column; justify-content: center; }
+  .sw-focus .sw-sides:not(:has(.with-media)) .sw-side-label { font-size: 15px; }
+  .sw-focus .sw-sides:not(:has(.with-media)) .sw-side-key { display: none; }
+  .sw-focus .sw-sides:not(:has(.with-media)) .rec .sw-side-label { padding-right: 18px; }
+  .sw-focused .sw-keys { gap: 5px; }
+  .sw-focused .sw-key { gap: 4px; flex-direction: row; font-size: 12px; min-height: 44px; }
+  .sw-focused .sw-key kbd { display: none; }
+  .sw-focused .sw-key .sw-key-ic { display: inline-flex; }
+  .sw-focused .sw-key .sw-key-ic .i { width: 16px; height: 16px; }
+  .sw-comparison { gap: 7px 10px; font-size: 12px; }
+}
+@media (max-width: 430px) {
+  .sw-focus .sw-card-body { padding: 16px; }
+  .sw-focus .issue-card[data-focus] .issue-status { font-size: 11px; }
+  .sw-focus .issue-card[data-focus] .issue-id .i-wrap { display: none; }
+  .sw-focus .sw-task-tools { gap: 4px; }
+  .sw-focus .issue-shortcuts button:first-child .i-wrap { display: none; }
+  .sw-focus .issue-shortcuts { gap: 4px; }
+  .sw-focus .sw-question-head { gap: 8px; }
+  .sw-focused .sw-key { padding-inline: 3px; }
+}
+@media (max-height: 710px) {
+  .sw-focused .sw-stage { gap: 5px; padding: 6px 0; }
+  .sw-focused .sw-stack { padding-bottom: 18px; }
+  .sw-focus .sw-card-body { padding-block: 15px; gap: 10px; }
+  .sw-focus .sw-q { font-size: clamp(21px, 3.2vw, 26px); }
+  .sw-focus .sw-tldr { font-size: 15px; line-height: 1.4; }
+  .sw-focus .sw-task-tools { padding-top: 5px; }
+  .sw-focus .sw-sides:not(:has(.with-media)) .sw-side { min-height: 48px; padding-block: 9px; }
+  .sw-comparison { gap: 5px 12px; margin-block: 0; }
+  .sw-focused .sw-key { min-height: 34px; }
+}
+@media (max-width: 700px) and (max-height: 710px) {
+  .sw-focus .sw-card-body { gap: 8px; padding-block: 12px; }
+  .sw-focus .sw-tldr { font-size: 14px; line-height: 1.4; }
+  .sw-focus .sw-task-tools { padding-top: 2px; }
+  .sw-focused .sw-key { min-height: 42px; }
+}
+@media (max-width: 365px) {
+  .sw-focus .issue-project, .sw-focus .issue-project + .issue-key::before { display: none; }
+  .sw-focus .issue-shortcuts button:first-child span:not(.i-wrap) { display: none; }
+  .sw-focus .issue-shortcuts button:first-child .i-wrap:first-child { display: inline-flex; }
+  .sw-focus .issue-shortcuts button { min-width: 38px; justify-content: center; }
+  .sw-focused .sw-title { font-size: 13px; }
+  .sw-focused .sw-brief-toggle span { display: none; }
+  .sw-focused .sw-brief-toggle { padding-inline: 11px; }
+  .sw-focus .sw-card-body { padding-inline: 13px; }
+}
+@media (max-height: 600px) and (max-width: 700px) {
+  .sw-focused .sw-stage { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto auto minmax(0, 1fr) auto; align-content: center; }
+  .sw-focused .sw-stage > :not(.sw-keys, .sw-foot) { grid-column: 1 / -1; }
+  .sw-focused .sw-stack { grid-row: 4; max-height: 100%; }
+  .sw-focused .sw-top { margin-top: 0; }
+  .sw-focused .sw-keys { grid-area: 5 / 1; justify-self: center; gap: 2px; }
+  .sw-focused .sw-key { min-width: 42px; }
+  .sw-focused .sw-keys .sw-key span { display: none; }
+  .sw-focused .sw-foot { grid-area: 5 / 2; justify-self: center; }
+  .sw-focused .sw-foot .sw-stop { padding-inline: 6px; font-size: 12px; }
+  .sw-focus .sw-q { font-size: 20px; }
+  .sw-focus .sw-card-body { gap: 6px; padding-block: 10px; }
+  .sw-focused .sw-brief-toggle { min-height: 34px; }
+}

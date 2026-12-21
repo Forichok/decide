@@ -224,6 +224,124 @@ test("reading a card or a side in Swipe never picks a side", async ({ page }) =>
   await expect.poll(async () => (await d.round(id)).swipe.answers.q?.side).toBe("right");
 });
 
+test("Focus links open long sections below the reader bar and stay in sync", async ({ page }) => {
+  const task = { ...issues[0], relations: [], description: "Dispatch notes. ".repeat(120),
+    changes: Array.from({ length: 14 }, (_, i) => ({ label: "Review " + i, url: "https://example.org/" + i })),
+    comments: [{ text: "On the road. ".repeat(180) }] };
+  const id = await d.open({ title: "Focus", issues: [task], cards: [
+    { id: "q", title: "Review the route?", issueRefs: task.id, left: "Later", right: "Plan",
+      chart: { type: "bar", labels: ["Current", "Goal"], series: [34, 15], unit: "min" } },
+  ] }, { mode: "swipe" });
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto(d.url(id));
+  const front = page.locator(".sw-card.front");
+  await expect(front.locator(".sw-comparison b")).toHaveText(["34 min", "15 min"]);
+  const jump = name => front.locator('[data-jump="' + name + '"]');
+  for (const [name, tag] of [["comments", "summary"], ["changes", "h3"]]) {
+    await jump(name).click();
+    const heading = page.locator("dialog .issue-" + name + " " + tag);
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    expect(await heading.evaluate(el => el.getBoundingClientRect().top >=
+      el.closest(".issue-detail").querySelector(".issue-bar").getBoundingClientRect().bottom)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(jump(name)).toBeFocused();
+  }
+  await d.patch(id, { upsertIssues: [{ id: task.id, comments: [], changes: [] }] });
+  await expect(jump("comments")).toBeHidden();
+  await expect(jump("changes")).toBeHidden();
+  expect((await d.round(id)).swipe.answers).toEqual({});
+});
+
+const focusIssue = {
+  id: "handoff",
+  key: "OPS-4571",
+  tracker: "Trailby",
+  project: "Dispatch Operations",
+  status: "In review",
+  priority: "High",
+  title: "Preserve the previous dispatcher’s handoff notes when a warehouse changes its overnight pickup window after a driver has accepted the route",
+};
+const focusCard = {
+  id: "handoff",
+  title: "Keep handoff notes when pickup times change?",
+  tldr: "Drivers can still see the previous shift’s instructions when dispatch moves a pickup after they accept it.",
+  then: "Check the overnight route before changing the daytime flow.",
+  issueRefs: ["handoff"],
+  left: "Defer",
+  right: "Keep notes",
+};
+const briefText = "Start with the overnight depot.";
+
+for (const viewport of [{ width: 1280, height: 577 }, { width: 390, height: 844 }]) {
+  test(`the Focus task opens in place and the mixed deck still advances at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    const id = await d.open({
+      title: "Review dispatch tasks",
+      goal: "Choose the next dispatch changes.",
+      brief: [{ kind: "note", text: briefText }],
+      issues: [focusIssue],
+      cards: [focusCard, { id: "ordinary", title: "Show depot hours?", left: "Hide", right: "Show" }],
+    }, { mode: "swipe" });
+    await page.setViewportSize(viewport);
+    await page.goto(d.url(id));
+
+    const front = page.locator(".sw-card.front");
+    const trigger = front.locator(card(focusIssue.id)).first();
+    await expect(front.getByRole("heading", { name: focusCard.title })).toBeVisible();
+    await expect(front.getByText(focusCard.tldr)).toBeVisible();
+    await expect(trigger).toBeInViewport({ ratio: 0.9 });
+    const bounds = await trigger.boundingBox();
+    const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    expect(await trigger.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), center)).toBe(true);
+    await page.mouse.click(center.x, center.y);
+    const reader = page.locator("dialog " + detail(focusIssue.id));
+    await expect(reader.getByRole("heading", { name: focusIssue.title })).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+    await expect(reader).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect((await d.round(id)).swipe.answers).toEqual({});
+
+    await expect(front).toHaveClass(/\bsw-focus\b/);
+    for (const text of [focusIssue.key, focusIssue.project, focusIssue.status, focusIssue.priority]) {
+      await expect(front.getByText(text, { exact: true })).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    const facet = front.locator(".sw-facets-toggle");
+    await facet.click();
+    await expect(front.getByText(focusCard.then)).toBeVisible();
+    await facet.click();
+
+    const brief = page.locator(".sw-brief-toggle");
+    await brief.click();
+    await expect(page.getByText(briefText)).toBeVisible();
+    await brief.click();
+
+    const updated = "Keep the original dispatch notes after a pickup change";
+    await d.patch(id, { upsertIssues: [{ id: focusIssue.id, title: updated }] });
+    await expect(front).toHaveAttribute("data-card", focusCard.id);
+    await trigger.click();
+    await expect(reader.getByRole("heading", { name: updated })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await front.locator(".sw-side-pick").filter({ hasText: focusCard.right }).click();
+    await expect(front).toHaveAttribute("data-card", "ordinary");
+    await expect(front).not.toHaveClass(/\bsw-focus\b/);
+    await expect(front.getByRole("heading", { name: "Show depot hours?" })).toBeVisible();
+    await expect.poll(async () => (await d.round(id)).swipe.answers.handoff?.side).toBe("right");
+    await page.keyboard.press("Backspace");
+    await expect(front).toHaveClass(/\bsw-focus\b/);
+    await expect.poll(async () => (await d.round(id)).swipe.answers).toEqual({});
+    await page.keyboard.press("ArrowLeft");
+    await expect(front).toHaveAttribute("data-card", "ordinary");
+    await page.keyboard.press("ArrowRight");
+    // Different cards are persisted independently.
+    await expect.poll(async () => (await d.round(id)).swipe.answers).toMatchObject({
+      handoff: { side: "left" }, ordinary: { side: "right" },
+    });
+  });
+}
+
 test.describe("touching an issue on the deck", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("reader gestures cannot swipe the deck and a drag on the heading still works", async ({ page, browserName }) => {

@@ -4,6 +4,7 @@ const n1 = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export default {
   "issue.issue": "Issue",
+  "issue.open": "Open issue",
   "issue.title": "Title",
   "issue.status": "Status",
   "issue.allStatuses": "All statuses",

@@ -1,6 +1,6 @@
 import { h, $$ } from "../dom.js";
 export { answerIssues } from "./model.js";
-import { cardContent, stop, word } from "./parts.js";
+import { cardContent, glyph, stop, word } from "./parts.js";
 import { createReader } from "./reader.js";
 import { createCollection } from "./collection.js";
 
@@ -22,15 +22,17 @@ export function updateIssues(issues) {
     const issue = round.catalogue.get(card.dataset.issue);
     if (!issue) continue;
     card.replaceChildren(...cardContent(issue, round.catalogue, card.dataset));
+    if (card.dataset.focus) card.title = issue.title || issue.key || card.dataset.issue;
     card.hidden = false;
   }
+  for (const el of $$(".issue-shortcuts")) refreshShortcuts(el);
   modal?.reader.update();
   collection?.update();
 }
 
-function open(id, trigger) {
+function open(id, trigger, section) {
   modal?.close();
-  const instances = () => $$(".issue-card[data-issue]").filter(button => button.dataset.issue === id);
+  const instances = () => $$("button[data-issue]").filter(button => button.dataset.issue === id && button.dataset.jump === trigger.dataset.jump);
   const position = instances().indexOf(trigger);
   const dialog = h("dialog.issue-dialog.media-stop", {
     "aria-label": word("issue"), onkeydown: stop,
@@ -51,10 +53,42 @@ function open(id, trigger) {
   document.body.append(dialog);
   reader.show(id);
   dialog.showModal();
-  reader.focus();
+  reader.focus(section);
 }
 
-export function issueCards(node, { compact = false, criteria = false } = {}) {
+// A task in Swipe can open its discussion or code changes directly. All three
+// buttons reuse the reader and the current round catalogue, even after an upsert.
+export function issueShortcuts(id) {
+  const el = h("div.issue-shortcuts.media-stop", { dataset: { issue: id } });
+  refreshShortcuts(el);
+  return el;
+}
+
+function refreshShortcuts(el) {
+  const id = el.dataset.issue;
+  const issue = round.catalogue.get(id);
+  el.hidden = !issue;
+  if (!issue) return;
+  if (!el.children.length) {
+    for (const [jump, symbol] of [["open", "book"], ["comments", "chat"], ["changes", "branch"]]) {
+      const label = word(jump);
+      el.append(h("button", {
+        type: "button", title: label, "aria-label": label, "aria-haspopup": "dialog", dataset: { issue: id, jump },
+        onclick: e => open(id, e.currentTarget, jump),
+      }, glyph(symbol), h("span", {}, label), jump === "open" ? glyph("right") : h("b")));
+    }
+  }
+  for (const button of el.children) {
+    const key = button.dataset.jump;
+    if (key === "open") continue;
+    const count = issue[key]?.length ?? 0;
+    button.hidden = !count;
+    button.querySelector("b").textContent = count;
+    button.setAttribute("aria-label", word(key) + " · " + count);
+  }
+}
+
+export function issueCards(node, { compact = false, criteria = false, focus = false } = {}) {
   if (!round || !node?.issueRefs?.length) return null;
   // A thread can reconnect before its catalogue. Reserve each button so the
   // next update fills it in without replacing the message or the user's draft.
@@ -68,8 +102,9 @@ export function issueCards(node, { compact = false, criteria = false } = {}) {
   };
   return h("div.issue-cards.media-stop", attrs, refs.map(id => h("button.issue-card", {
     type: "button", hidden: !round.catalogue.has(id), class: compact ? "issue-compact" : "", "aria-haspopup": "dialog",
-    dataset: { issue: id, ...(compact && { compact }), ...(criteria && { criteria }) }, onclick: e => open(id, e.currentTarget),
-  }, round.catalogue.has(id) && cardContent(round.catalogue.get(id), round.catalogue, { compact, criteria }))));
+    title: focus && (round.catalogue.get(id)?.title || round.catalogue.get(id)?.key || id),
+    dataset: { issue: id, ...(compact && { compact }), ...(criteria && { criteria }), ...(focus && { focus }) }, onclick: e => open(id, e.currentTarget),
+  }, round.catalogue.has(id) && cardContent(round.catalogue.get(id), round.catalogue, { compact, criteria, focus }))));
 }
 
 export function issueCollection() {

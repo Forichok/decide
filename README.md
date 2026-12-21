@@ -112,10 +112,13 @@ move between issues. Follow a blocker across trackers, then press `Esc` to
 return to your place. Switch to the table to group the list by assignee or
 compare priorities. Ask the agent for a missing discussion from the issue itself.
 
-For a planning pass, ask “Which ones should we take this week?” and use
-Swipe to choose **Plan** or **Later**. The same issue can appear in a question,
-an option or a reply. Review and Visual show its acceptance criteria alongside
-the code or captures.
+For a planning pass, ask “Which ones should we take this week?” Swipe opens
+each issue in Focus. Read the next step, open the discussion or check a linked
+pull request. Press `←` for **Later**, `→` for **Plan** or `Enter` to write your
+own next step. Open the brief to see your decisions so far.
+
+The same issue can appear in a question, an option or a reply. Review and
+Visual show its acceptance criteria alongside the code or captures.
 
 Try all five pages with `node scripts/demo-issues.mjs` from a checkout with
 Node and Git. Open the printed local URLs. All [24 issues](examples/issues.questions.json)

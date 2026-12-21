@@ -9,8 +9,14 @@ import { answerText } from "./card.js";
 
 export function createBrief(s) {
   const body = h("div.sw-brief-body");
-  const toggle = h("button.sw-brief-toggle", { type: "button", onclick: () => el.classList.toggle("open") });
+  const toggle = h("button.sw-brief-toggle", {
+    type: "button", "aria-label": t("sw.brief"), "aria-expanded": "false", onclick: () => setOpen(!el.classList.contains("open")),
+  });
   const el = h("aside.sw-brief", { "aria-label": t("sw.brief") }, toggle, body);
+  function setOpen(open) {
+    el.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  }
   const shown = new Set();
   let first = true;
 
@@ -64,5 +70,5 @@ export function createBrief(s) {
     first = false;
   }
 
-  return { el, paint };
+  return { el, paint, setOpen, toggle };
 }

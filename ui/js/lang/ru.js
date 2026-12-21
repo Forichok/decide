@@ -11,6 +11,7 @@ const questions = (n) => `${n} ${plural(n, "вопрос", "вопроса", "в
 
 export default {
   "issue.issue": "Задача",
+  "issue.open": "Открыть задачу",
   "issue.title": "Название",
   "issue.status": "Статус",
   "issue.allStatuses": "Все статусы",

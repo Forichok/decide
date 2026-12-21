@@ -32,6 +32,10 @@ Read permitted issue details with the available integration, including Trailby.
 Reuse the [issue catalogue](../decide/spec.md#tracker-issues) in `spec.issues`.
 For each task, give the card its own ID and a reference, for example
 `{id:"plan-1", title:"Take this week?", issueRefs:"TB-14", left:"Later", right:"Plan"}`.
+One reference on the card opens Focus. Put the proposed next step in the
+title and the most useful fact from the issue in `tldr`. The header already
+shows the project, key, status and priority. A bar chart with two comparable
+values shows their difference inline. Leave it out without measured values.
 Sides and brief points can also have `issueRefs`. The user can open a card
 or follow a blocker without choosing. Use the refs in answer batches to
 identify what they chose. A vote alone gives no permission to edit the tracker.

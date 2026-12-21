@@ -11,12 +11,13 @@ import { MEDIA } from "./media/index.js";
 
 // qid: the question these visuals belong to — marks drawn on a picture attach there.
 // compact: a swipe side tile; big: the zoomed copy in a modal.
-export function renderMedia(node, ctx, qid, { compact = false, big = false } = {}) {
+export function renderMedia(node, ctx, qid, { compact = false, big = false, focus = false } = {}) {
   // What a kind module may use from the page: the strings, the theme, and the expand button, which
   // opens a copy of the same kind large. The modules import none of this (they load under Node).
   const env = {
     qid,
     compact,
+    focus,
     big,
     t,
     offline,

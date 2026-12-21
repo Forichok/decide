@@ -12,6 +12,8 @@ const paths = {
   filter: "M3 6h18M6 12h12M9 18h6",
   copy: "M8 8h12v13H8zM15 5V3H4v13h1",
   priority: "M5 19v-4M12 19v-9M19 19V5",
+  book: "M3 5q5-2 9 1 4-3 9-1v15q-5-2-9 0-5-2-9 0ZM12 6v14",
+  branch: "M6 3a2 2 0 1 1-.01 0M18 3a2 2 0 1 1-.01 0M6 17a2 2 0 1 1-.01 0M6 7v10m12-10v2c0 3-3 4-6 4s-6 1-6 4",
   bug: "M7 12a5 5 0 1 1 10 0v4a5 5 0 0 1-10 0zM9 7 6 3M15 7l3-4M7 13H3M17 13h4M7 17l-3 3M17 17l3 3M7 9 4 7M17 9l3-2",
   task: "M3 4h18v16H3zM8 12l3 3 5-6",
   active: "M12 3a9 9 0 1 1-.01 0M12 7v10a5 5 0 0 0 0-10",
@@ -67,7 +69,15 @@ export function meta(issue) {
     issue.type && h("span.issue-type", {}, glyph(bug ? "bug" : "task"), issue.type), person(issue.assignee));
 }
 
-export function cardContent(issue, catalogue, { compact, criteria }) {
+export function cardContent(issue, catalogue, { compact, criteria, focus }) {
+  if (focus) {
+    return [
+      h("span.issue-id", {}, brand(issue, true), issue.project && h("span.issue-project", {}, issue.project),
+        keyText(issue.key || issue.id), glyph("right")),
+      h("span.issue-meta", {}, status(issue), priority(issue.priority)),
+      issue.title && h("span.issue-name", {}, issue.title),
+    ].filter(Boolean);
+  }
   const blocker = issue.relations?.find(r => r.kind === "blockedBy");
   const source = blocker && catalogue.get(blocker.ref);
   const label = source?.key || blocker?.key || source?.title || blocker?.title || blocker?.ref || blocker?.url;

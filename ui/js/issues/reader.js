@@ -120,7 +120,18 @@ export function createReader({ catalogue, ask }, { backToList, overlay, close, n
     draw(id);
     focus();
   }
-  function focus() {
+  function focus(section) {
+    const target = section === "comments" ? $(".issue-comments", el) : section === "changes" ? $(".issue-changes", el) : null;
+    if (target) {
+      if (section === "comments") target.open = true;
+      const heading = $("summary, h3", target);
+      if (heading.tagName === "H3") heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      // The sticky toolbar wraps onto multiple rows on a phone. Scroll this
+      // reader alone and leave its section heading below the measured bar.
+      el.scrollTop += heading.getBoundingClientRect().top - $(".issue-bar", el).getBoundingClientRect().bottom - 12;
+      return;
+    }
     $("h2", el)?.focus({ preventScroll: true });
   }
   function draw(id, state) {
