@@ -77,3 +77,27 @@ textarea {
 }
 .skip-link:focus { transform: none; }
 #main:focus { outline: none; }
+
+/* A collection uses the full space beside the inbox and scrolls each pane independently. */
+body.browse-mode { padding-bottom: 0; }
+body.browse-mode .layout { grid-template-columns: minmax(0, 1220px); }
+body.browse-mode .wrap {
+  display: flex; flex-direction: column; min-width: 0; height: 100dvh;
+  max-width: 1220px; gap: 12px; padding-block: 16px;
+}
+.browse-mode .eyebrow { margin-bottom: 0; }
+.browse-heading { display: flex; align-items: center; gap: 8px; }
+.browse-heading h1 {
+  flex: 1; font-size: var(--step-3); line-height: 1.25; letter-spacing: -.025em;
+  margin: 0; overflow-wrap: anywhere; max-height: 2.5em; overflow-y: auto;
+}
+.browse-heading > :not(h1) { flex-shrink: 0; }
+.browse-heading .actions-row { margin: 0; }
+.browse-archive .issue-collection { height: min(80dvh, 760px); }
+@media (max-width: 640px) {
+  body.browse-mode .layout { padding: 0 8px; }
+  body.browse-mode .wrap { padding-block: 6px max(6px, env(safe-area-inset-bottom)); gap: 6px; }
+  .browse-heading { gap: 2px; padding-left: 6px; flex-wrap: wrap; }
+  .browse-heading h1 { font-size: var(--step-1); min-width: 80px; }
+  .browse-heading .browse-close { padding-inline: 9px; white-space: nowrap; }
+}

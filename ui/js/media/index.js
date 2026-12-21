@@ -1,5 +1,5 @@
 // index.js — the media kinds the page can draw, in the order they are drawn: a node's pictures first,
-// then a diagram, code and links. Each module exports render(node, ctx, env) and returns an element or
+// then a diagram, code, issue cards and links. Each module exports render(node, ctx, env) and returns an element or
 // null; env is built by ../media.js (see there). To add a kind, write the module and list it here.
 
 import * as images from "./images.js";
@@ -12,6 +12,7 @@ import * as table from "./table.js";
 import * as diff from "./diff.js";
 import * as mermaid from "./mermaid.js";
 import * as code from "./code.js";
+import * as issueRefs from "./issueRefs.js";
 import * as links from "./links.js";
 
-export const MEDIA = new Map(Object.entries({ images, compare, video, preview, html, chart, table, diff, mermaid, code, links }));
+export const MEDIA = new Map(Object.entries({ images, compare, video, preview, html, chart, table, diff, mermaid, code, issueRefs, links }));

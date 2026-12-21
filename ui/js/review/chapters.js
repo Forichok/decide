@@ -1,6 +1,7 @@
 // review/chapters.js — the chapters as cards, the mechanical groups and "The rest" as folded lines.
 // A chapter's hunks are fetched when it scrolls near the screen, a folded group's when it is opened.
 
+import { issueCards } from "../issues/index.js";
 import { h, icon } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
@@ -97,6 +98,7 @@ export function createChapters(s) {
       { id: `cr-ch-${c.id}`, tabindex: "-1", dataset: { stop: key } },
       h("div.cr-ch-head", {}, num, h("div.cr-ch-titles", {}, h("h2", { html: mdInline(c.title) }), badges)),
       c.summary && h("div.cr-ch-why.cr-md", { html: md(c.summary) }),
+      issueCards(c, { criteria: true }),
       c.watch && h(`div.cr-watch.${c.risk}`, {}, h("b", {}, t("cr.watch")), " ", h("span", { html: mdInline(c.watch) })),
       c.skim && h("div.cr-skim", {}, h("b", {}, t("cr.skim")), " ", h("span", { html: mdInline(c.skim) })),
       stat.focus.length > 0 &&

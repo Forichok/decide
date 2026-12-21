@@ -3,6 +3,7 @@
 
 import { h, icon } from "../dom.js";
 import { t } from "../i18n.js";
+import { issueCards } from "../issues/index.js";
 import { briefGroups } from "../brief.js";
 import { answerText } from "./card.js";
 
@@ -28,7 +29,7 @@ export function createBrief(s) {
             {},
             freshIds.map((id) => {
               const c = cards.get(id);
-              return h("li.sw-item.raw", {}, h("span.t", {}, c?.title || id), h("span.ans", {}, answerText(c, a[id])));
+              return h("li.sw-item.raw", {}, h("span.t", {}, c?.title || id), h("span.ans", {}, answerText(c, a[id])), issueCards(a[id], { compact: true }));
             }),
           ),
         )
@@ -48,10 +49,11 @@ export function createBrief(s) {
           ),
         )
       : null;
-    const empty = !deck.brief.length && !fresh;
+    const empty = !deck.brief.length && !fresh && !deck.issueRefs?.length;
     body.replaceChildren(
       ...[
         h("div.sw-brief-head", {}, h("div.sw-brief-label", {}, t("sw.brief")), deck.goal && h("h2.sw-goal", {}, deck.goal)),
+        issueCards(deck),
         ...groups,
         fresh,
         ghostBox,

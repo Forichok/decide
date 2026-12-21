@@ -59,6 +59,24 @@ function keepDraft(s, text) {
   drafts.set(s.id, text);
   write(draftKey(s.id), text);
 }
+// The text stays editable. Keep any unsent comment and disambiguate equal keys.
+export function askAboutIssue(issue) {
+  const s = active;
+  if (!s?.button.isConnected || s.sending || s.status !== 'pending') return;
+  open(s);
+  const label = [issue.tracker, issue.key || issue.title].filter(Boolean).join(' · ');
+  const prefix = label && label !== issue.id ? label + ' [' + issue.id + ']' : '[' + issue.id + ']';
+  const text = s.input.value;
+  if (!text.startsWith(prefix + ' ')) {
+    const next = prefix + ' ' + text;
+    if (next.length > s.input.maxLength) return toast(t('browse.draftFull'));
+    s.input.value = next;
+    s.input.dispatchEvent(new Event('input'));
+  }
+  s.input.focus();
+  s.input.setSelectionRange(s.input.value.length, s.input.value.length);
+}
+
 function open(s) {
   if (s.panel) return s.input.focus();
   s.log = h('div.round-thread-log', { role: 'log', 'aria-live': 'polite', 'aria-label': t('thread.conversation'), tabindex: '0', onscroll: () => mark(s) });

@@ -1,3 +1,4 @@
+import { issueCards } from "../issues/index.js";
 import { $, h, icon, iconEl } from "../dom.js";
 import { shortcut, t } from "../i18n.js";
 import { eyebrow, roundTabs } from "../header.js";
@@ -216,6 +217,7 @@ export function mountVisual(round, env) {
       steps.classList.toggle("checked", !!s.checks[task.id]);
     });
     return h("article.va-task", { dataset: { task: task.id } }, h("h2", { tabindex: "-1" }, task.title),
+      issueCards(task, { criteria: true }),
       h("details.va-change", { open: !task.evidence.length },
         h("summary", {}, task.afterText, iconEl("chevron")), h("p", {}, h("b", {}, word("before") + " · "), task.beforeText)),
       gallery.el,
@@ -371,7 +373,8 @@ export function mountVisual(round, env) {
   const title = h("header.top.va-head", {}, eyebrow({ ...env, help }), roundTabs(env),
     h("details.va-brief", {}, h("summary", {}, h("h1", {}, spec.title), iconEl("chevron")),
       h("div.va-revisions", {}, word("title"), rev(range.baseRef, range.base), h("span", {}, "→"), rev(range.headRef, range.head)),
-      h("ul.va-summary", {}, spec.summary.map(line => h("li", {}, line)))));
+      h("ul.va-summary", {}, spec.summary.map(line => h("li", {}, line)))),
+    issueCards(spec, { criteria: true }));
   document.body.classList.add("visual-mode");
   hideBar();
   $(".skip-link").textContent = word("jump");
@@ -444,7 +447,7 @@ function completedEvidence(spec, result, stay) {
       const gallery = taskEvidence(task, result.range || spec.range, null);
       gallery.setMarks(result.marks || []);
       viewers.push(gallery);
-      body.append(h("section.va-try", {}, h("h3", {}, task.title), h("p", {}, task.afterText), gallery.el,
+      body.append(h("section.va-try", {}, h("h3", {}, task.title), issueCards(task, { criteria: true }), h("p", {}, task.afterText), gallery.el,
         task.gap && h("p.va-gap", {}, task.gap)));
     }
   };

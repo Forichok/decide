@@ -28,6 +28,8 @@ import { spawnSync } from "node:child_process";
 import { prepareSpec } from "../lib/prepare.mjs";
 import { CARD_FIELDS, OPTION_FIELDS, QUESTION_FIELDS, ROUND_FIELDS, TYPES as REGISTRY } from "../lib/registry/index.mjs";
 import { MISTAKES, nearest, unknownFields } from "../lib/registry/strict.mjs";
+import { normalizeReview } from "../lib/review/spec.mjs";
+import { normalizeVisual } from "../lib/visual/spec.mjs";
 import { TYPES, normalizeSpec } from "../lib/spec.mjs";
 import { normalizeDeck, normalizePatch } from "../lib/swipe.mjs";
 
@@ -331,7 +333,12 @@ function walk(dir) {
 const strictErrors = errorsOf;
 
 function check(label, json, specDir) {
-  if (Array.isArray(json?.questions)) return [label, strictErrors(normalizeSpec(json, { specDir }).issues)];
+  if (json?.browse || Array.isArray(json?.questions)) return [label, strictErrors(normalizeSpec(json, { specDir }).issues)];
+  if (Array.isArray(json?.chapters)) return [label, strictErrors(normalizeReview(json).issues)];
+  if (Array.isArray(json?.tasks)) {
+    normalizeVisual(json);
+    return [label, []];
+  }
   if (Array.isArray(json?.cards)) return [label, strictErrors(normalizeDeck(json, { specDir }).issues)];
   if (json?.left && json?.right) return [label, strictErrors(normalizeDeck({ goal: "g", cards: [json] }, { specDir }).issues)];
   return null;
@@ -342,7 +349,7 @@ test("every JSON spec in examples/ passes the strict check", () => {
   assert.ok(files.length >= 3, "the walk found the examples");
   for (const f of files) {
     const res = check(path.relative(pluginDir, f), JSON.parse(readFileSync(f, "utf8")), path.dirname(f));
-    assert.ok(res, `${f} is neither a questions spec nor a deck`);
+    assert.ok(res, `${f} is not a recognised spec`);
     assert.deepEqual(res[1], [], res[0]);
   }
 });
@@ -566,7 +573,7 @@ test("the round's ctx is not written to by the page", () => {
 
 // ---- Task 12: media kinds, the generated schema and the reference tables
 
-const KINDS = ["images", "preview", "html", "mermaid", "code", "compare", "video", "diff", "table", "chart", "links"];
+const KINDS = ["images", "preview", "html", "mermaid", "code", "compare", "video", "diff", "table", "chart", "issueRefs", "links"];
 const registry = () => load("lib/registry/index.mjs");
 const docs = () => load("lib/registry/docs.mjs");
 
@@ -578,6 +585,7 @@ async function mediaDir(context) {
   return dir;
 }
 const mediaQuestion = (extra = {}, option = {}) => ({ questions: [{ id: "q", title: "t", why: "w", options: [{ id: "a", label: "A", then: "x", recommended: true, ...option }, { id: "b", label: "B", then: "y" }], ...extra }] });
+const mediaExample = (def) => ({ ...mediaQuestion(def.example), ...def.round });
 const unknownOf = (issues) => issues.filter((i) => /unknown field/.test(i.message)).map((i) => `${i.level} ${i.where}: ${i.message}`);
 
 test("every media kind has a page module, a doc row and a valid example", async (context) => {
@@ -600,7 +608,7 @@ test("every media kind has a page module, a doc row and a valid example", async 
     assert.equal(typeof mod.render, "function", `${name}: page render`);
     assert.ok(MEDIA_FIELDS[name] === def.field, `${name}: its field is in MEDIA_FIELDS`);
     for (const k of Object.keys(def.extra || {})) assert.ok(MEDIA_FIELDS[k], `${name}: ${k} is in MEDIA_FIELDS`);
-    const { spec, issues } = normalizeSpec(mediaQuestion(def.example), { specDir: dir });
+    const { spec, issues } = normalizeSpec(mediaExample(def), { specDir: dir });
     assert.deepEqual(issues, [], `${name}: ${JSON.stringify(issues)}`);
     assert.ok(spec.questions[0][name] && (!Array.isArray(spec.questions[0][name]) || spec.questions[0][name].length), `${name}: the example makes a node`);
   }
@@ -769,7 +777,8 @@ test("every page module draws the normalised example of its kind, under a stand-
   const roots = published.createRoots();
   for (const [name, def] of MEDIA) {
     if (name === "mermaid") continue; // draws in a frame of its own; the browser check covers it
-    const { spec } = normalizeSpec(mediaQuestion(def.example), { specDir: dir });
+    const { spec } = normalizeSpec(mediaExample(def), { specDir: dir });
+    if (spec.issues) (await load("ui/js/issues/index.js")).installIssues({ id: "test", spec });
     const node = roots.publishNode(spec.questions[0]);
     const el = page.MEDIA.get(name).render(node, ctx, env);
     assert.ok(el && walkEl(el).length > 0, `${name}: drew something`);
@@ -805,15 +814,21 @@ function validate(schema, value, root, where = "$") {
   const kind = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
   if (schema.enum && !schema.enum.includes(value)) return [`${where}: ${JSON.stringify(value)} is not one of ${schema.enum.join(", ")}`];
   if (schema.type && !((Array.isArray(schema.type) ? schema.type.includes(kind) : schema.type === kind) || (schema.type === "integer" && Number.isInteger(value)))) return [`${where}: expected ${schema.type}, got ${kind}`];
-  const types = [].concat(schema.type || []);
-  if (types.includes("object") && kind === "object") {
+  if (kind === "object") {
     for (const r of schema.required || []) if (!(r in value)) errs.push(`${where}: missing ${r}`);
     for (const [k, v] of Object.entries(value)) {
       if (schema.properties?.[k]) errs.push(...validate(schema.properties[k], v, root, `${where}.${k}`));
       else if (schema.additionalProperties === false) errs.push(`${where}: unknown field "${k}"`);
     }
   }
-  if (types.includes("array") && kind === "array") value.forEach((v, i) => errs.push(...validate(schema.items, v, root, `${where}[${i}]`)));
+  if (kind === "array") {
+    if (schema.items) value.forEach((v, i) => errs.push(...validate(schema.items, v, root, `${where}[${i}]`)));
+    if (value.length < schema.minItems || value.length > schema.maxItems) errs.push(where + ": invalid list length");
+  }
+  if (schema.oneOf) {
+    const tries = schema.oneOf.map((s) => validate(s, value, root, where));
+    if (tries.filter((t) => !t.length).length !== 1) errs.push(where + ": expected one shape, " + tries.flat().join(", "));
+  }
   return errs;
 }
 
@@ -833,6 +848,21 @@ test("the schema refuses an unknown field at every level and accepts a string wh
   assert.match(bad({ questions: [{ id: "a", type: "sinlge" }] }).join("\n"), /not one of/);
   assert.match(bad({ title: "t" })[0], /missing questions/);
   assert.deepEqual(bad({ questions: [{ id: "a", images: "a.png", video: { src: "a.mp4" }, links: "https://e.com", options: ["x"] }] }), [], "a single entry stands for a list, as the engine reads it");
+});
+
+test("MCP accepts browse or questions and checks nested issue fields in every mode", async () => {
+  const { specSchema, deckSchema, reviewSchema, visualSchema } = await docs();
+  const schema = specSchema();
+  const issues = [{ key: "42", tracker: "Trailby", assignee: "A", comments: [{ text: "ok", author: { name: "B" } }] }];
+  assert.deepEqual(validate(schema, { browse: true, issues }, schema), []);
+  for (const raw of [{ issues }, { browse: true }, { browse: true, issues: [] }, { browse: true, issues, questions: [{}] }, { questions: [] }])
+    assert.ok(validate(schema, raw, schema).length);
+  for (const s of [schema, deckSchema(), reviewSchema(), visualSchema()]) {
+    const check = (v) => validate(s.properties.issues, v, s);
+    assert.deepEqual(check(issues), []);
+    assert.match(check([{ key: "42", author: { name: "B", token: "bad" } }]).join(), /unknown field "token"/);
+    assert.ok(check([{ key: "42", fields: [{ label: "Queue" }] }]).length);
+  }
 });
 
 test("every spec the repository ships passes the generated schema too", async () => {
@@ -956,7 +986,7 @@ const mdJson = () =>
 
 test("every spec the docs show, and every deck the repository ships, passes the schema its engine accepts", async () => {
   const { specSchema, deckSchema } = await docs();
-  const rounds = mdJson().filter((b) => Array.isArray(b.value?.questions));
+  const rounds = mdJson().filter((b) => b.value?.browse || Array.isArray(b.value?.questions));
   assert.ok(rounds.length >= 2, "spec.md and the README each show a round");
   for (const b of rounds) {
     assert.deepEqual(errorsOf(normalizeSpec(structuredClone(b.value), { specDir: examples }).issues).filter((e) => !/missing file/.test(e)), [], `${b.name}: the engine takes it`);
@@ -999,26 +1029,23 @@ test("the schema takes every shape the strict engine takes without an error", as
   assert.match(validate(specSchema(), q({ titel: "x" }), specSchema()).join("\n"), /unknown field "titel"/);
 });
 
-test("the schema is small: ask's whole input schema 12,000 bytes (3.0 forms, tune, rules, evidence), swipe's 7,000, review's 4,250, visual tool 3,400", async () => {
-  const { specSchema, deckSchema, reviewSchema } = await docs();
-  assert.ok(JSON.stringify(reviewSchema()).length <= 4250, `reviewSchema ${JSON.stringify(reviewSchema()).length} bytes`);
+test("the tracker catalogue adds at most 3 KB per spec schema", async () => {
+  const { specSchema, deckSchema, reviewSchema, visualSchema } = await docs();
   const size = (v) => JSON.stringify(v).length;
-  assert.ok(size(specSchema()) <= 12000, `specSchema ${size(specSchema())} bytes`);
-  assert.ok(size(deckSchema()) <= 7000, `deckSchema ${size(deckSchema())} bytes`);
+  for (const [schema, previous] of [[specSchema, 11102], [deckSchema, 6928], [reviewSchema, 4164], [visualSchema, 2109]]) {
+    assert.ok(size(schema()) <= previous + 3000, `${schema.name} ${size(schema())} bytes`);
+  }
   const { toolList } = await load("lib/commands/index.mjs");
   const tools = toolList();
   const input = (name) => tools.find((t) => t.name === name).inputSchema;
-  assert.ok(size(input("ask")) <= 12000 + 1000, `ask inputSchema ${size(input("ask"))} bytes`);
-  assert.ok(size(input("swipe")) <= 7000 + 1000, `swipe inputSchema ${size(input("swipe"))} bytes`);
+  assert.ok(size(input("ask")) <= size(specSchema()) + 1000, `ask inputSchema ${size(input("ask"))} bytes`);
+  assert.ok(size(input("swipe")) <= size(deckSchema()) + 1000, `swipe inputSchema ${size(input("swipe"))} bytes`);
   assert.ok(size(input("ask")) >= size(specSchema()), "the whole input schema holds the spec schema, $defs and all");
   const visual = tools.find((t) => t.name === "visual");
-  assert.ok(size(visual) <= 3400, `visual tool ${size(visual)} bytes`);
+  assert.ok(size(visual) <= 6400, `visual tool ${size(visual)} bytes`);
   const whole = size({ result: { tools: tools.filter((t) => t !== visual) } });
-  // Outline adds about 1,400 bytes for preparation parameters and description.
-  // 37,000 before the review tool; review (its schema, its description, the chapter lines) and lint's base/head add about 4,200; a chapter's focus and skim about 400 more.
-  // The reviewer schema and its field descriptions add about 2,000 bytes.
-  // Follow-up adds a previous round argument and the schema for replies.
-  assert.ok(whole <= 50_000, `tools/list ${whole} bytes`);
+  // Three catalogue schemas here. The visual tool has a separate limit above.
+  assert.ok(whole <= 59_000, `tools/list ${whole} bytes`);
 });
 
 test("the visual author guide example fits the MCP tool schema", async () => {
@@ -1239,10 +1266,10 @@ test("lint: a single or multi question with no why, or options with no then, is 
   for (const type of ["confirm", "rank", "scale", "text"]) assert.deepEqual(lint({ type, options: type === "rank" ? options({}) : undefined, ...(type === "scale" ? { scale: { min: 1, max: 5 } } : {}) }).warns, [], `${type} is not asked for them`);
 });
 
-test("pinned sizes after 3.0: the spec schema is 11,102 bytes, the deck schema 6,928", async () => {
+test("pinned sizes including the shared tracker schema", async () => {
   const { specSchema, deckSchema } = await docs();
-  assert.equal(JSON.stringify(specSchema()).length, 11102);
-  assert.equal(JSON.stringify(deckSchema()).length, 6928);
+  assert.equal(JSON.stringify(specSchema()).length, 14091);
+  assert.equal(JSON.stringify(deckSchema()).length, 9669);
 });
 
 // ---- 3.0 rounds that react: rules on the round spec

@@ -6,14 +6,14 @@ import en from "./lang/en.js";
 import ru from "./lang/ru.js";
 
 function pick() {
-  const forced = new URLSearchParams(location.search).get("lang");
+  const forced = new URLSearchParams(globalThis.location?.search).get("lang");
   if (forced === "en" || forced === "ru") return forced;
-  return /^ru\b/i.test(navigator.languages?.[0] || navigator.language || "") ? "ru" : "en";
+  return /^ru\b/i.test(globalThis.navigator?.languages?.[0] || globalThis.navigator?.language || "") ? "ru" : "en";
 }
 
 export const lang = pick();
 const dict = lang === "ru" ? ru : en;
-const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+const mac = /mac|iphone|ipad/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || globalThis.navigator?.userAgent || "");
 
 // Shortcuts are written with ⌘ and become Ctrl+ off the Mac.
 export const shortcut = (s) => (mac ? s : s.replace(/⌘/g, "Ctrl+"));

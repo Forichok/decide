@@ -28,6 +28,7 @@ export function rowsFromState(state, now = Date.now()) {
       projectName: baseName(r.project),
       title: r.title,
       mode: ["swipe", "review", "visual"].includes(r.mode) ? r.mode : "questions",
+      ...(r.browse && { browse: true }),
       answered: null,
       total: Number(r.count) || 0,
       listening,

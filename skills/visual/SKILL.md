@@ -11,6 +11,19 @@ telling capture first and describe the visible result in `afterText`.
 Give short steps for repeating the action. Keep the overview for changes
 that affect several tasks.
 
+## Acceptance criteria from a tracker
+
+Fetch the source issue with the available integration, including Trailby.
+By default, put its permitted fields in the [issue catalogue](../decide/spec.md#tracker-issues)
+at `spec.issues`. Give the visual task its own ID. Set `tasks[].issueRefs` to
+the issue's local ID or a list of IDs. Top-level `issueRefs` cover the whole
+round. Preserve the source criteria in `criteria` and keep your interpretation
+under `agent`. Omit missing fields and keep a URL-only reference as a link.
+
+Answer questions with `explain` and `issueRefs`. For new details include
+`patch: {ops:[{upsertIssues:[{id,...fields}]}]}`. The evidence and revisions
+stay fixed. Approval leaves the tracker untouched.
+
 ## Pick the revisions
 
 Call `visual {project, compare: true}` with the absolute project path. The CLI equivalent is `node decide.mjs visual --compare --project <directory>`. Add `head` or `--head` to look at a different branch.

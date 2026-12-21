@@ -10,6 +10,7 @@
 // A piece with no key place is shown whole when it is short, by its first lines when it is long, and
 // folded when its chapter has key places elsewhere. A long test file lists the names of its tests.
 
+import { issueCards } from "../issues/index.js";
 import { createExposure } from "./exposure.js";
 import { renderFinding } from "./reviewers.js";
 import { resolutionMark } from "./resolved.js";
@@ -452,7 +453,7 @@ function saved(s, c) {
     h("p.cr-cm-text", {}, c.text),
     question &&
       (c.reply
-        ? h("div.cr-reply", {}, h("span.from", {}, t("cr.agent")), h("div.cr-md", { html: md(c.reply) }))
+        ? h("div.cr-reply", {}, h("span.from", {}, t("cr.agent")), h("div.cr-md", { html: md(c.reply) }), issueCards(c))
         : h("div.cr-reply.pending", {}, t(s.listening ? "cr.replyWait" : "cr.replyAway"))),
   );
 }
@@ -536,7 +537,7 @@ export function paintNotes(s, el, piece) {
     const list = cell.querySelector(".cr-list");
     const before = new Map(Array.from(list.children, node => [node.dataset.cm, node]));
     const items = g.list.map(c => {
-      const signature = JSON.stringify([c.kind, c.text, c.reply, c.kind === "question" && !c.reply && s.listening]);
+      const signature = JSON.stringify([c.kind, c.text, c.reply, c.issueRefs, c.kind === "question" && !c.reply && s.listening]);
       const old = before.get(c.id);
       if (old?.signature === signature) return old;
       const node = saved({ ...s, compose: (d) => s.compose({ ...d, view: piece.id }) }, c);

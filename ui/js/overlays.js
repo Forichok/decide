@@ -5,6 +5,7 @@ import { play, showLayer, dismissLayer } from "./motion.js";
 import { h, icon, $ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { mdInline } from "./md.js";
+import { answerIssues, issueCards } from "./issues/index.js";
 import { describe, finalizeAnswers, isResolved, missingMine, usesRecommendation, visibleQuestions } from "./logic.js";
 import { sameOrigin } from "./media.js";
 import { startAnnotate } from "./annotate.js";
@@ -14,6 +15,7 @@ let closeBox = null; // the open lightbox, if any
 
 // Another view is coming (a hash change, Back): a dialog or a picture of the old one must not stay over it.
 export function closeOverlays() {
+  $("dialog.issue-dialog[open]")?.close();
   closeCurrent?.();
   closeBox?.();
 }
@@ -32,6 +34,8 @@ export function openModal(content, { wide = false, onClose } = {}) {
   showLayer(root);
   document.body.classList.add("locked");
   const onKey = (e) => {
+    // A native reader can sit on top of the thread or the answer summary.
+    if (e.target.closest?.("dialog.issue-dialog")) return;
     if (e.key === "Tab") {
       const controls = [...box.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
         .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
@@ -77,7 +81,7 @@ export function openZoom(content) {
   return close;
 }
 
-export const modalOpen = () => Boolean(closeCurrent || closeBox);
+export const modalOpen = () => Boolean(closeCurrent || closeBox || $("dialog.issue-dialog[open]"));
 
 // onAnnotate(file): enables the mark-up button; annotate: open straight in drawing mode.
 export function openLightbox(images, start, { onAnnotate, annotate = false, pick = null } = {}) {
@@ -197,7 +201,7 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
   const render = () => {
     const final = fillMode === "recommend" ? proposed : finalizeAnswers(spec, answers, { fill: fillMode });
     list.replaceChildren(
-      ...visible.map((q, i) =>
+      ...visible.flatMap((q, i) => [
         h(
           "button.rv-row",
           { type: "button", class: open.includes(q) ? "auto" : "", onclick: () => (close(), onJump(q.id)) },
@@ -205,7 +209,8 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
           h("span.rv-q", { html: mdInline(q.title) }),
           h("span.rv-a", {}, ...handed(describe(q, final[q.id], words)), extrasNote(final[q.id])),
         ),
-      ),
+        issueCards(answerIssues(q, final[q.id]), { compact: true }),
+      ]).filter(Boolean),
     );
   };
   render();

@@ -1,6 +1,6 @@
 ---
 name: decide
-description: Let the user make decisions on a local browser page instead of answering long questions in chat. Options come with a recommendation, screenshots of the running app, clickable HTML mockups, diagrams and diffs, and the user can ask you about any question right on the page. Use when the user types /decide, /decide:decide or $decide, hands you a *.questions.json, when a task has two or more open choices that change the result (behaviour, UX, money, data, rollout, naming, scope), or when a vague request needs a short interview first.
+description: Show tasks from any tracker (including Trailby) as native cards when the user asks to find, browse, compare or plan issues. Let the user make decisions on a local browser page instead of answering long questions in chat. Options come with a recommendation, screenshots of the running app, clickable HTML mockups, diagrams and diffs, and the user can ask you about any question right on the page. Use when the user types /decide, /decide:decide or $decide, hands you a *.questions.json, when a task has two or more open choices that change the result (behaviour, UX, money, data, rollout, naming, scope), or when a vague request needs a short interview first.
 ---
 
 # decide — decision rounds in the browser
@@ -17,6 +17,7 @@ decide, they see what they are choosing between, and they can always say
 
 ## When to use it
 
+- A request to find or inspect tracker issues, even when there is no decision.
 - Two or more open choices that change the result.
 - One choice that is expensive to reverse (migration, public copy, pricing)
   and needs a picture or a side-by-side comparison.
@@ -25,6 +26,33 @@ decide, they see what they are choosing between, and they can always say
 Don't use it for a single yes/no that fits in one chat line, or for facts you
 can check yourself in code, docs, git history or a running app. Asking the
 user what the code already says wastes their time.
+
+## When the user asks about tracker issues
+
+“Посмотри, какие задачи есть по MCP в проекте JD” is a request to read.
+Use the tracker integration you already have. For Trailby, identify the
+workspace and project, page through `at_tasks_search`, then use `at_tasks_get`
+and `at_tasks_comments` for the relevant details. In other trackers use the
+equivalent search and detail tools. Respect project boundaries and permissions.
+
+1. Default to [native issues](spec.md#tracker-issues) when you have task data.
+   Put each issue in `spec.issues` once. For a large search, start with keys,
+   titles and available filters, and include full details for the most relevant
+   items. Say which pages or details you could access. Keep a bare URL in
+   `links` if that's all you could retrieve. If nothing is accessible, explain
+   the gap in chat. Never invent tracker fields, pass tokens or paste raw API
+   responses. Keep your conclusions in `agent`.
+2. To read, call `ask {project, spec: {title, browse: true, issues}}` with
+   no questions. To decide, put `issueRefs` on the question, option, brief
+   point or round context. For a planning pass, reuse the catalogue in
+   `swipe` with a card per issue.
+3. Give the user the round link and call `wait`. A question from a card
+   arrives in the round conversation with the local issue ID. Fetch the
+   requested fields and reply with `explain`, the message's `askId` and
+   `issueRefs`. Include `patch: {ops: [{upsertIssues: [{id, ...fields}]}]}`
+   for new details, then wait again. Report access limits plainly.
+4. Closing a collection records no decision. Changes to the round stay in
+   decide. Only change the source tracker on explicit request.
 
 ## The round conversation
 
@@ -305,6 +333,7 @@ answer or a question from the user changes what is ahead.
 
 | Operation | Effect |
 | --- | --- |
+| `upsertIssues` | Merge fields by local issue ID in any mode. Lists replace the previous list. |
 | `ghost`, `restore` | Grey out an item with a reason, or bring it back. |
 | `set` | Change fields of an item. It shows as changed, with "what it was". |
 | `addOptions`, `removeOptions`, `setOptions` | Change options. Removing a selected one makes the answer stale. |
@@ -429,7 +458,8 @@ Show the thing when the choice is about how something looks or flows.
 | A snippet                       | `code: {text, lang}`                                                                                                                     |
 | A small piece of real UI        | `html`: an HTML string (or `{source, maxHeight}`), up to 200 KB, rendered in a sandboxed frame that sizes to its content                 |
 | A screen of the mobile app      | `{"sim": "ios"}` or `{"sim": "android"}` in `images` captures the simulator when the round opens                                         |
-| Docs, tickets, a live stand     | `links: [{label, url}]`                                                                                                                  |
+| Tracker content | `issueRefs` pointing into `spec.issues` |
+| Docs, URL-only tickets, a live stand | `links: [{label, url}]`                                                                                                                  |
 
 Pick the lightest kind that settles the question. Every kind works on a
 question, on an option and in an `explain` reply. Lint warns past the limits

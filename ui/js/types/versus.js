@@ -87,13 +87,15 @@ export function render(q, ctx) {
   const total = q.options.length - 1;
   const side = (oid, dir) => {
     const o = byId.get(oid);
-    return h(
+    const pick = h(
       "button.vs-side",
       { type: "button", dataset: { dir }, onclick: () => choose(q, ctx, oid) },
       h("span.vs-arrow", { html: icon(dir === "left" ? "left" : "right") }),
       h("span.vs-label", { html: mdInline(o.label, ctx.glossary) }),
       o.detail && h("span.vs-detail.rich", { html: md(o.detail, ctx.glossary) }),
     );
+    const issues = ctx.issueCards?.(o, { compact: true });
+    return issues ? h("div.option-with-issues", {}, pick, issues) : pick;
   };
   const root = h("div.versus", {
     role: "group",
@@ -101,7 +103,7 @@ export function render(q, ctx) {
     "aria-label": q.title,
     onkeydown: (e) => {
       const next = stateOf(q, ctx.answers[q.id]).next;
-      if (e.altKey || e.metaKey || e.ctrlKey || !next) return;
+      if (e.altKey || e.metaKey || e.ctrlKey || !next || e.target.closest(".issue-cards")) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         choose(q, ctx, next[e.key === "ArrowLeft" ? 0 : 1]);
@@ -120,7 +122,7 @@ export function render(q, ctx) {
       ? h("button.chip.ghost", { type: "button", html: `${icon("undo")}${t("versus.undo")}`, onclick: () => ctx.set(q.id, { pairs: s.pairs.slice(0, -1), flag: null }) })
       : null;
     const content = s.done
-      ? h("ol.vs-order", {}, s.order.map((id) => h("li", {}, optionLabel(q, id))))
+      ? h("ol.vs-order", {}, s.order.map((id) => h("li", {}, optionLabel(q, id), ctx.issueCards?.(byId.get(id), { compact: true }))))
       : h("div.vs-pair", {}, side(s.next[0], "left"), h("span.vs-or", {}, t("versus.or")), side(s.next[1], "right"));
     root.replaceChildren(
       h("p.vs-count", {}, s.done ? t("versus.won", optionLabel(q, s.winner)) : t("versus.pair", s.pairs.length + 1, total)),

@@ -80,6 +80,10 @@ export function mountSwipe(round, env) {
   }
 
   function writeCard(id, choice, send) {
+    if (!choice.undo) {
+      const card = s.byId().get(id);
+      choice.issueRefs = [...new Set([card, card?.[choice.side]].flatMap(node => node?.issueRefs ?? []))];
+    }
     s.inflight.set(id, choice);
     const previous = writes.get(id);
     const sent = (previous ? previous.catch(() => {}) : Promise.resolve()).then(send).finally(() => {

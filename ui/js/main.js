@@ -9,6 +9,9 @@ import * as net from "./net.js";
 import { answererName, cancelRound, download, getRound, getState, listen, offline, reopen, submitRound } from "./net.js";
 import { createStore } from "./store.js";
 import { hideBar, mountRound } from "./round.js";
+import { installIssues, updateIssues } from "./issues/index.js";
+import { mountBrowse } from "./browse.js";
+import { askAboutIssue } from "./round-thread.js";
 import { mountSwipe } from "./swipe/index.js";
 import { mountVisual } from "./visual/index.js";
 import { mountReview } from "./review/index.js";
@@ -157,8 +160,10 @@ function showRound(data) {
   app.done = null;
   // The header draws the round's own buttons for the round being shown, before app.round names it.
   const e = { ...env(), currentId: data.id };
-  const mount = { swipe: mountSwipe, review: mountReview, visual: mountVisual }[data.mode] || mountRound;
+  installIssues({ id: data.id, spec: data.spec, ask: askAboutIssue, offline });
+  const mount = data.spec.browse ? mountBrowse : { swipe: mountSwipe, review: mountReview, visual: mountVisual }[data.mode] || mountRound;
   app.round = mount(data, e);
+  app.round.issueSeq = data.seq || 0;
   syncRail();
   // Fade content only on navigation. No transforms on ancestors of fixed bars.
   play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
@@ -177,6 +182,7 @@ function showDone(id, result, spec = null) {
   app.round = null;
   app.view = "done";
   app.done.result = result;
+  installIssues({ id, spec: app.spec || {}, offline: true });
   hideBar();
   renderDoneView();
   window.scrollTo({ top: 0 });
@@ -258,6 +264,7 @@ function showIdle(message) {
   disarmAdvance();
   app.round?.stop();
   app.round = null;
+  installIssues();
   app.view = "idle";
   app.done = null;
   hideBar();
@@ -272,6 +279,7 @@ function showJournal() {
   disarmAdvance();
   app.round?.stop();
   app.round = null;
+  installIssues();
   app.view = "journal";
   app.done = null;
   hideBar();
@@ -307,6 +315,7 @@ function showSettings() {
   disarmAdvance();
   app.round?.stop();
   app.round = null;
+  installIssues();
   app.view = "settings";
   app.done = null;
   hideBar();
@@ -325,6 +334,7 @@ function leaveJournal() {
 }
 
 function refreshTabs() {
+  if (app.round?.mode === "browse") return;
   const old = $(".round-tabs");
   const fresh = roundTabs(env());
   if (old && fresh) old.replaceWith(fresh);
@@ -360,7 +370,7 @@ const closeRail = () => document.body.classList.remove("rail-open");
 function syncRail() {
   if (offline) return;
   ensureRail();
-  rail.setReview(app.view === "settings" || ["review", "visual"].includes(app.round?.mode));
+  rail.setReview(app.view === "settings" || ["review", "visual", "browse"].includes(app.round?.mode));
   rail.set(app.inbox, app.round?.id ?? app.done?.id ?? null);
   // The header's "Rounds · n" button, where the rail is a drawer.
   for (const b of $$(".inbox-btn")) {
@@ -423,6 +433,15 @@ function onState(st) {
 
 function onDialog(d) {
   if (app.view === "round" && app.round.id === d.round) app.round.setDialog(d.dialog);
+}
+
+// Only repaint the issue surfaces. Other controls can have unsaved user input.
+function receiveIssues(id, issues, seq) {
+  const r = app.round;
+  if (app.view !== "round" || r?.id !== id || !issues || seq <= r.issueSeq) return;
+  r.issueSeq = seq;
+  r.spec.issues = issues;
+  updateIssues(issues);
 }
 
 function onDeck(d) {
@@ -525,7 +544,7 @@ function go(qid) {
 }
 
 // A swipe deck and a code review draw their own screen: the question shortcuts are not theirs.
-const swiping = () => ["swipe", "review", "visual"].includes(app.round?.mode);
+const swiping = () => ["swipe", "review", "visual", "browse"].includes(app.round?.mode);
 
 function step(delta) {
   if (app.round?.step) return app.round.step(delta); // a review walks its chapters
@@ -653,7 +672,7 @@ async function boot() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintTheme);
   bindKeys({ find: () => app.round?.find?.(), canFind: () => Boolean(app.round?.find), submit: review, step: (d) => app.round && step(d), nextOpen, act, help: () => (app.round?.help ? app.round.help() : swiping() || openHelp()), pick });
   document.addEventListener("focusin", (e) => {
-    if (app.done?.justFinished && e.target.closest("textarea, input, [contenteditable=true], [role=dialog]")) stay();
+    if (app.done?.justFinished && e.target.closest("textarea, input, [contenteditable=true], [role=dialog], .issue-cards, dialog.issue-dialog")) stay();
   });
   bindDrop();
   bindFrameFocus();
@@ -685,7 +704,16 @@ async function boot() {
   else if (app.view === "boot") showIdle();
   const es = listen(onState, onStatus, onDialog, onDeck);
   // 3.0 rounds that react: an agent patch, a restore or a keep moves the round's view (the store keeps answers only).
+  net.onEvent("reconnect", async () => {
+    const round = app.round;
+    if (!round) return;
+    try {
+      const fresh = await getRound(round.id);
+      if (app.round === round) receiveIssues(fresh.id, fresh.spec.issues, fresh.seq);
+    } catch { /* The next connection will retry. */ }
+  });
   net.onEvent("round", (d) => {
+    if (d?.patch?.issues) receiveIssues(d.round, d.patch.issues, d.seq);
     if (d?.patch?.view !== undefined && app.view === "round" && app.round?.id === d.round) app.round.setView?.(d.patch.view);
     if (d?.patch?.visual && app.round?.id === d.round) app.round.setVisual?.(d.patch.visual, d.seq);
     // A code review: a comment or a read mark saved (here or in another tab).

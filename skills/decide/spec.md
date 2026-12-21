@@ -162,9 +162,10 @@ other end and give the same result on a second run; lint names the loop.
 | Operation | Takes | Effect |
 | --- | --- | --- |
 | `ghost` / `restore` | item ids | Grey an item with the reason, or bring it back |
-| `set` | `{question, fields}` | Change fields; marks the item changed |
+| `set` | `{id, ...fields}` | Change an item, including its `issueRefs` |
 | `addOptions` / `removeOptions` / `setOptions` | `{question, options}` | Change options; a removed selected option makes the answer stale |
-| `add` | item, `before` or `after` | A new item |
+| `add` | `{item, before?, after?}` | A new item |
+| `upsertIssues` | `[{id, ...fields}]` | Merge task data by local ID. Lists and nested objects replace their previous values. |
 | `remove` | item id | Only for an item the user has not seen; otherwise it becomes a ghost |
 | `recommend` | `{question, option, reason}` | Move the recommendation |
 | `stale` | question ids | Mark an answer for checking |
@@ -236,6 +237,83 @@ value.
 "Later" gives `flag: "later"` and `revisit`, the condition to come back on.
 `history` and the result of `ask` list deferred decisions.
 
+### Tracker issues
+
+Use native cards for any tracker, including Trailby. Fetch details through
+the user's tools. Transfer only the fields they may see. A collection for
+reading needs no question or default decision.
+
+```json
+{
+  "title": "Reconnects in JD",
+  "browse": true,
+  "issues": [
+    {
+      "tracker": "Jira", "key": "JD-4488", "title": "Avoid duplicate writes",
+      "status": "In progress", "statusGroup": "active", "assignee": "Anna",
+      "criteria": ["A retry returns the original key."],
+      "relations": [{ "kind": "blockedBy", "ref": "call" }],
+      "agent": { "reason": "The failure happens when the MCP connection drops." }
+    },
+    { "id": "call", "key": "TB-14", "tracker": "Trailby",
+      "title": "Keep the call ID", "fields": [{ "label": "Stream", "value": "Transport" }] }
+  ]
+}
+```
+
+For decisions omit `browse`. Reuse these issues and put `issueRefs: "call"`
+or `issueRefs: ["JD-4488", "call"]` on a question, option, deck card, side,
+brief point, review chapter, visual task or `explain` reply. Top-level
+`issueRefs` give the round context. Declare every referenced ID in this round.
+A visual task's own `id` still identifies the evidence.
+
+| Issue fields | Values |
+| --- | --- |
+| `id`, `key` | Use a stable local string ID. It defaults to `key`. Supply distinct IDs when keys repeat, or an ID alone when the tracker has no key. |
+| `tracker`, `project`, `title`, `type`, `priority`, `status` | Source text. Any tracker or workflow name works. |
+| `statusGroup` | Optional colour and symbol. Use `todo`, `active`, `blocked`, `review`, `done` or `cancelled` when known. |
+| `url`, `icon` | Original HTTP(S) link and optional inline image. |
+| `assignee`, `author` | A name or `{name, avatar?}`. |
+| `description`, `criteria`, `labels`, `components` | Markdown description. Each of the other three takes an array of strings. |
+| `sprint`, `epic`, `release`, `milestone`, `estimate`, `spent` | Text. Keep units on durations. |
+| `created`, `updated`, `due` | Prefer ISO date strings for sorting. |
+| `points`, `progress` | Nonnegative number and `{done,total}` respectively. |
+| `relations` | Array of `{kind, ref?, key?, title?, url?}`. Use `ref` for a local jump or supply an external key, title or link. Kinds include `parent`, `subtask`, `blocks`, `blockedBy`, `related`, `duplicate` and custom text. Preserve direction. |
+| `comments`, `attachments`, `changes` | Arrays of `{author?, date?, text}` (Markdown), `{name, url?, image?}` and `{label, url}` for PRs or MRs. |
+| `fields` | Array of `{label, value}` text pairs for tracker-specific fields. |
+| `agent` | Your analysis, separate from the source. Text fields are `summary`, `reason`, `recommendation`, `rationale`, `context`. Use string arrays for `risks`, `dependencies`, `duplicates`. |
+
+Omit unavailable fields. Never include credentials, signed links or private
+API payloads. Supply permitted icons, avatars and images as inline base64
+PNG, JPEG, GIF or WebP data URLs. Otherwise omit them. Tracker links open on
+click. When all you have is a URL, use ordinary `links`.
+
+For a long list send the search results once and fetch requested details
+on demand. A question from the reader includes the issue ID. Use the message
+ID in `askId` and omit `question` for a round conversation. This example
+adds a comment to a task whose comments were previously absent.
+
+```json
+{
+  "round": "1-abcdef", "askId": "message-id", "text": "The transport now keeps the call ID.",
+  "issueRefs": "call",
+  "patch": { "ops": [{ "upsertIssues": [
+    { "id": "call", "comments": [{ "author": "Alex", "text": "Verified after reconnect." }] }
+  ] }] }
+}
+```
+
+Use the same `ops` with `patch` alone. Merge by ID and send a complete
+replacement for an updated list or nested object. A change to a task's
+fields preserves votes. Replacing the task on an answered card can require
+confirmation. Browse, Review and Visual accept only issue updates. No update
+writes to the tracker.
+
+An offline collection includes every issue. An offline question sheet
+includes issues referenced by its current questions, options, context and
+brief, plus linked issues reachable through `ref`. Check what recipients
+can see before sharing. Neither export includes the live conversation.
+
 ### Media
 
 Any question or option can carry media; images open in a lightbox and can be
@@ -254,7 +332,8 @@ marked up by the user.
 | `diff` | Two texts side by side, changed lines paired by likeness with the changed part marked. | {before, after, lang?, labels?}: two texts. Changed lines are paired by likeness; the changed part of each is marked. `before`: The old text. `after`: The new text. `lang`: The language; shown in the bar. `labels`: Headings for before and after. |
 | `table` | A data table; numeric cells align right. | {columns, rows, caption?}: columns are strings or {id, label}; rows are arrays or objects keyed by column. Up to 50 rows and 8 columns. `columns`: The columns. Taken from the first row when it is an object. `rows`: The rows. `caption`: Shown above the table. |
 | `chart` | A bar or line chart; charts on the options of one question share a scale. | {type, labels, series: [{name, values}], unit?, title?}, or {series: [1, 2, 3]} for one unnamed series. null is a gap. Up to 12 bars, 60 points, 4 series. `type`: bar or line. Default bar. `labels`: The x labels. Default 1, 2, 3… `series`: The series, or the numbers of one. `unit`: Shown after the values. `title`: Shown above the chart. |
-| `links` (also `link`) | Links to a ticket, a page or a doc, shown as chips. | Links shown with the question: URLs or {label, url}. http(s) only. `url`: An http(s) URL. `label`: The words on the chip. Default the URL. |
+| `issueRefs` | For tracker data, use spec.issues by default. Reference local IDs here (id defaults to key). For reading without votes pass {browse:true, issues} and omit questions. | Local IDs from issues. Use one string or a list. |
+| `links` (also `link`) | Link chips for pages, documents or a ticket known only by URL. | Links shown with the question: URLs or {label, url}. http(s) only. `url`: An http(s) URL. `label`: The words on the chip. Default the URL. |
 <!-- /registry:media -->
 
 Limits; lint warns past them: 12 bars, 60 line points, 4 series, unnamed

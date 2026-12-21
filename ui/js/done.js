@@ -6,6 +6,7 @@ import { t } from "./i18n.js";
 import { mdInline } from "./md.js";
 import { credit, eyebrow, journalPanel, pasteLine } from "./header.js";
 import { visualSummary } from "./visual/index.js";
+import { answerIssues, issueCards, issueCollection } from "./issues/index.js";
 import { summarize } from "./summary.js";
 import { doneActions } from "./actions.js";
 import { ruleButtons } from "./settings.js";
@@ -23,18 +24,37 @@ const words = () => ({
   condition: (text) => t("sum.condition", text),
 });
 
+// Inbox delivery updates redraw the summary. Keep the reader, filters and
+// relation stack with this visit to the round.
+const archives = new WeakMap();
+
 function summaryCard(spec, result, env = {}) {
   if (!result || result.cancelled || result.dismissed) return null;
+  if (spec?.browse) {
+    if (archives.has(spec)) return archives.get(spec);
+    const body = h("div.browse-archive");
+    const archive = h("details.sum", {
+      ontoggle: e => {
+        if (!e.currentTarget.open) return;
+        env.stay?.();
+        if (!body.hasChildNodes()) body.append(issueCollection());
+      },
+    }, h("summary", {}, spec.title, " · ", t("browse.count", spec.issues.length)), body);
+    archives.set(spec, archive);
+    return archive;
+  }
   if (result.mode === "swipe") return swipeSummary(spec, result);
   if (result.mode === "visual") return visualSummary(result, spec, env.stay);
   if (result.mode === "review") return reviewCard(result, env);
   const s = spec ? summarize(spec, result, words()) : { rows: [], comment: result.comment || "", leftOut: [], commentFiles: [] };
+  const questions = new Map((spec?.questions || []).map(q => [q.id, q]));
   const rows = s.rows.map((r) =>
     h(
       "li.sum-row",
       {},
       h("div.sum-q", { html: mdInline(r.title) }),
       h("div.sum-a", {}, r.answer, r.recommended && h("span.sum-rec", {}, t("sum.recommended"))),
+      issueCards(answerIssues(questions.get(r.id), result.answers[r.id]), { compact: true }),
       r.note && h("div.sum-note", { html: icon("pen") }, h("span", {}, r.note)),
       r.files.length > 0 && h("div.sum-files", { html: icon("clip") }, h("span", {}, r.files.join(", "))),
       r.pins.map((p) => h("div.sum-files", { html: icon("pointer") }, h("span", {}, `${p.file}: ${p.text}`))),
@@ -61,6 +81,7 @@ function swipeSummary(spec, result) {
     const card = cards.get(id);
     return h("li.sum-row", {},
       h("div.sum-q", { html: mdInline(card?.title || id) }),
+      issueCards(answer, { compact: true }),
       h("div.sum-a", {}, answer.side === "skip" ? t("sum.skip") : answer.label,
         card?.recommended === answer.side && h("span.sum-rec", {}, t("sum.recommended"))),
     );
@@ -74,7 +95,7 @@ function swipeSummary(spec, result) {
     ),
     result.brief?.length > 0 && h("section.sum", {},
       h("h3.sum-h", {}, t("sum.brief")),
-      h("ul.done-brief", {}, result.brief.map((b) => h(`li.sw-item.k-${b.kind}`, {}, b.text))),
+      h("ul.done-brief", {}, result.brief.map((b) => h(`li.sw-item.k-${b.kind}`, {}, b.text, issueCards(b, { compact: true })))),
     ),
   ];
 }
@@ -93,6 +114,8 @@ function reviewCard(result, env) {
     "section.sum",
     {},
     h("h3.sum-h", {}, t("cr.done.title")),
+    issueCards({ issueRefs: [...new Set((env.spec?.chapters ?? []).flatMap(c => c.issueRefs ?? []))]
+      .filter(id => !env.spec?.issueRefs?.includes(id)) }, { compact: true }),
     result.range?.head && h("p.cr-sum-commit", {}, t("cr.commit", result.range.head.slice(0, 7), result.range.headRef || "HEAD")),
     result.previous && h("p.cr-sum-commit.cr-followup-done", {}, t("cr.followup.done", result.previous.round)),
     result.verdict && h(`span.cr-sum-verdict.${result.verdict}`, {}, t(`cr.done.${result.verdict}`)),
@@ -130,6 +153,7 @@ export function renderDone(result, env) {
   const cancelled = result?.cancelled || result?.dismissed;
   const next = env.nextRound;
   const { delivered = true, listening = false } = env.delivery || {};
+  const browsed = !cancelled && env.spec?.browse;
   const reviewed = ["review", "visual"].includes(result?.mode);
   const state = cancelled ? "cancelled" : env.offline ? "file" : delivered ? "sent" : reviewed ? "saved" : listening ? "handing" : "saved";
   const approved = result?.verdict === "approve" &&
@@ -166,8 +190,8 @@ export function renderDone(result, env) {
       "div.done-card",
       {},
       h(`div.ring${ring}`, { html: icon(cancelled ? "x" : state === "sent" ? "check" : state === "saved" ? "alert" : "arrow") }),
-      h("h2", {}, t(reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}` : `done.${state}`)),
-      h("p.done-sub", {}, state === "file" ? t("done.fileSub", result.file) : t(reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}Sub` : `done.${state}Sub`)),
+      h("h2", {}, t(browsed ? "browse.closed" : reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}` : `done.${state}`)),
+      h("p.done-sub", {}, browsed ? t("browse.closedSub") : state === "file" ? t("done.fileSub", result.file) : t(reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}Sub` : `done.${state}Sub`)),
       reviewed && state === "sent" && h("p.cr-done-next", {}, t(approved ? "cr.done.complete" : "cr.done.agentNext")),
       line &&
         h(
@@ -178,9 +202,10 @@ export function renderDone(result, env) {
         ),
       action,
     ),
+    !browsed && issueCards(env.spec, { compact: true }),
     summaryCard(env.spec, result, env),
     // Export and ADR are for decisions: a review's verdict is neither.
-    !env.offline && !cancelled && env.currentId && !reviewed && doneActions(env.currentId),
+    !env.offline && !cancelled && env.currentId && !reviewed && !env.spec?.browse && doneActions(env.currentId),
     !env.offline && journalPanel({ skip: env.currentId }),
     credit(),
   );
