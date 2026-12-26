@@ -429,3 +429,14 @@ test("the final answer keeps a separate flag and issue reference on an added que
   assert.deepEqual(result.answers.region, { flag: "later", revisit: "Friday", issueRefs: ["latency"] });
   assert.match(result.digest, /\[region\] \[latency\] Where\?/);
 });
+
+test("the inbox counts an added question only while it is active", async (t) => {
+  const { store, round } = await liveRound(t, true);
+  store.patch(round, { ops: [{ add: { item: { id: "region", type: "text", title: "Where?" } } }] });
+  store.patch(round, { ops: [{ ghost: "region" }], reason: "Moved to a separate round" });
+  assert.equal(store.inbox().rounds[0].total, 4);
+  assert.equal(store.summary().rounds[0].count, 4);
+  store.restore(round, "region");
+  assert.equal(store.inbox().rounds[0].total, 5);
+  assert.equal(store.summary().rounds[0].count, 5);
+});
