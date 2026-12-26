@@ -144,3 +144,30 @@ test("a ghost question no longer appears in the final answer check", async ({ pa
   await expect(page.locator(".done-view")).toBeVisible();
   expect((await d.round(id)).result.answers).not.toHaveProperty("tabs");
 });
+
+test("an added question keeps the selected answer through reload, Done and the journal", async ({ page }) => {
+  const id = await d.open(spec(), { live: true });
+  const question = {
+    id: "region", title: "Which region?", why: "Latency.",
+    options: [{ id: "eu", label: "Europe", recommended: true }, { id: "us", label: "America" }],
+  };
+  await d.patch(id, { add: { question, after: "name" } }, { reason: "New region available" });
+  await openRound(page, d, id);
+  await expect(card(page, "region")).toHaveClass(/st-new/);
+  const saved = page.waitForResponse(r => r.url().endsWith(`/api/rounds/${id}/answer`));
+  await opt(page, "region", "eu").click();
+  expect((await saved).status()).toBe(200);
+  await page.reload();
+  await expect(opt(page, "region", "eu")).toHaveAttribute("aria-checked", "true");
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-row").filter({ hasText: question.title })).toContainText("Europe");
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".done-view")).toBeVisible();
+  const { result } = await d.round(id);
+  expect(result.answers.region).toEqual({ selected: ["eu"] });
+  expect(result.digest).toContain("[region] Which region? → Europe");
+  await page.reload();
+  await expect(page.locator(".done-view")).toContainText(question.title);
+  const { entries } = await d.must("GET", "/api/journal");
+  expect(entries.find(e => e.round === id).questions).toContain(question.title);
+});

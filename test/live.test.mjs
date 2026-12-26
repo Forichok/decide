@@ -384,3 +384,35 @@ test("an image knob's picture is uploaded with the round: the answer keeps the p
   assert.equal(result.answers.card.values.photo, up.path, "the agent reads the stored file's path");
   assert.equal(store.files(round)[up.path]?.url ?? Object.values(store.files(round))[0]?.url, up.url);
 });
+
+test("added questions accept edits and reach the live batch with the current title and count", async (t) => {
+  const { store, round } = await liveRound(t, true, { DECIDE_LIVE_COUNT: "1" });
+  const qid = "region";
+  const item = { id: qid, title: "Which region?", options: [{ id: "eu", label: "Europe" }, { id: "us", label: "America" }] };
+  store.patch(round, { ops: [{ add: { item } }], reason: "Latency" });
+  store.patch(round, { ops: [{ set: { id: qid, title: "Backup region?" } }], reason: "Narrow the scope" });
+  store.saveNote(round, { qid, text: "Check latency" });
+  assert.equal(round.notes.region, "Check latency");
+  store.saveFlag(round, { qid, flag: "later", revisit: "Friday" });
+  assert.equal(round.flags.region.revisit, "Friday");
+  store.saveFlag(round, { qid, flag: null });
+  store.saveAnswer(round, { qid, answer: { selected: ["eu"] } });
+  const { payload, seq } = await store.next(round, { events: true, waiter: "w" });
+  store.ack(round, seq, "w");
+  assert.match(payload.digest, /Backup region\? → Europe/);
+  assert.equal(payload.total, 5);
+  assert.equal(store.summary().rounds[0].count, 5);
+  assert.equal(store.inbox().rounds[0].answered, 1);
+  assert.equal(store.inbox().rounds[0].total, 5);
+  store.ask(round, { qid, text: "How far?" });
+  assert.equal((await store.next(round, { events: true, waiter: "w" })).payload.ask.title, "Backup region?");
+  assert.deepEqual(store.dismiss(round).answers.region, { selected: ["eu"] });
+});
+
+test("questions removed before being seen and unknown ids still reject writes", async (t) => {
+  const { store, round } = await liveRound(t, true);
+  store.patch(round, { ops: [{ remove: "q4" }], reason: "Out of scope" });
+  for (const qid of ["q4", "missing"]) {
+    assert.throws(() => store.saveAnswer(round, { qid, answer: { selected: ["a"] } }), /unknown question/);
+  }
+});

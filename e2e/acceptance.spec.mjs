@@ -157,3 +157,17 @@ test("questions that scrolled into view are reported as seen, so a later removal
   await expect(card(page, "x11")).toHaveClass(/st-ghost/);
   expect((await d.round(id)).view.ghosts.map((g) => g.id)).toContain("x11");
 });
+
+test("Done reviews and sends both recommended single choices in a live round", async ({ page }) => {
+  const [first] = spec().questions;
+  const second = { ...first, id: "backup", title: "Which backup database?" };
+  const id = await d.open(spec({ questions: [first, second] }), { live: true });
+  await openRound(page, d, id);
+  for (const q of [first, second]) await opt(page, q.id, "pg").click();
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".review .rv-row")).toHaveCount(2);
+  await page.locator(".review .btn.primary").click();
+  await expect.poll(async () => (await d.round(id)).result?.answers).toEqual({
+    db: { selected: ["pg"] }, backup: { selected: ["pg"] },
+  });
+});
