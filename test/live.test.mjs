@@ -416,3 +416,16 @@ test("questions removed before being seen and unknown ids still reject writes", 
     assert.throws(() => store.saveAnswer(round, { qid, answer: { selected: ["a"] } }), /unknown question/);
   }
 });
+
+test("the final answer keeps a separate flag and issue reference on an added question", async (t) => {
+  const { store, round } = await liveRound(t, true);
+  const question = { id: "region", title: "Where?", issueRefs: ["latency"], options: [{ id: "eu", label: "Europe" }, { id: "us", label: "America" }] };
+  store.patch(round, { ops: [
+    { upsertIssues: [{ id: "latency", title: "Measure latency" }] },
+    { add: { question, after: "q3" } },
+  ] });
+  store.saveFlag(round, { qid: "region", flag: "later", revisit: "Friday" });
+  const result = store.finish(round, { answers: { region: { selected: ["eu"], auto: true } } });
+  assert.deepEqual(result.answers.region, { flag: "later", revisit: "Friday", issueRefs: ["latency"] });
+  assert.match(result.digest, /\[region\] \[latency\] Where\?/);
+});
