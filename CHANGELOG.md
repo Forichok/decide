@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.1](https://github.com/Forichok/decide/releases/tag/v3.5.1) · 2026-12-26
+
+- Fixed a bug that cleared your selection when you answered a question the agent added after the round began. The answer now survives a reload and appears in the agent’s summary and your decision journal.
+
+[Changes since 3.5.0](https://github.com/Forichok/decide/compare/v3.5.0...v3.5.1)
+
 ## [3.5.0](https://github.com/Forichok/decide/releases/tag/v3.5.0) · 2026-12-21
 
 - Ask your agent to show issues from any tracker it can read, including Trailby, Jira and GitHub Issues. Search descriptions and comments, group the table by assignee or follow a blocker and return with Esc. You can browse without voting.
