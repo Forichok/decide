@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.5.3](https://github.com/Forichok/decide/releases/tag/v3.5.3) · 2026-12-29
+
+- If you started a session with decide 3.4.0 or earlier, restart it after updating. Sessions using 3.5.0–3.5.2 can stay open.
+- The new plugin takes over the same address and keeps saved answers. Starting with 3.5.3, you can reload the page or export a question round to HTML even while your agent replaces the plugin files.
+- [Set up automatic updates in Codex Desktop or Claude Code](README.md#automatic-updates).
+
+[Changes since 3.5.2](https://github.com/Forichok/decide/compare/v3.5.2...v3.5.3)
+
 ## [3.5.2](https://github.com/Forichok/decide/releases/tag/v3.5.2) · 2026-12-29
 
 - When you accept recommendations, the agent now receives the same answers you see on the confirmation screen. For example, “Pickup only” excludes the delivery area and fee. If you’ve already set a delivery fee, decide keeps it and lets the agent choose between pickup and delivery.

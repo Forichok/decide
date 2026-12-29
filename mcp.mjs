@@ -5,9 +5,12 @@
 
 import { createInterface } from "node:readline";
 import { VERSION } from "./lib/server.mjs";
+import { refreshRunningServer } from "./lib/client.mjs";
+import { decideHome } from "./lib/project.mjs";
 import { COMMANDS, UserError, contextFor, runCommand, toolList } from "./lib/commands/index.mjs";
 
 const PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+let refresh;
 
 const INSTRUCTIONS = `decide opens a browser page where the user answers your questions by clicking: options with a recommendation, pictures, live mockups, diagrams, code.
 Use it when the user has to choose, confirm a plan, rank, rate or explain intent. Load the decide skill for the spec format.
@@ -52,7 +55,7 @@ async function toolsCall(id, params) {
   const done = () => running.get(key) === ctl && running.delete(key);
   let answer;
   try {
-    await Promise.all(deliveries);
+    await Promise.all([refresh, ...deliveries]);
     if (ctl.signal.aborted) return done();
     answer = await callTool(params?.name, params?.arguments, ctl.signal);
   } catch (e) {
@@ -89,6 +92,9 @@ async function handle(msg) {
   const { id, method, params } = msg;
   if (method === "notifications/cancelled") return running.get(JSON.stringify(params?.requestId))?.abort();
   if (method === "initialize") {
+    // Keep the handshake fast. On failure, a tool that needs the server
+    // retries through its normal path and reports any remaining error.
+    refresh ??= refreshRunningServer(decideHome()).catch(() => {});
     const asked = params?.protocolVersion;
     return send({
       id,
@@ -117,6 +123,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   handle(msg).catch((e) => msg.id != null && send({ id: msg.id, error: { code: -32603, message: e.message } }));
 }).on("close", async () => {
   // Acknowledgements on their way are finished first: the agent has those items.
-  await Promise.all(deliveries);
+  await Promise.all([refresh, ...deliveries]);
   process.exit(0);
 });
