@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
@@ -51,6 +52,28 @@ test("a preset sets the values and shows as pressed", async ({ page }) => {
   await expect(slider(page, "Density")).toHaveAttribute("aria-valuenow", "9");
   await expect(frameOf(page).locator("html")).toHaveCSS("--knob-density", /9/);
 });
+
+for (const source of ["CLI", "open round"]) {
+  test(`an offline preset recolors the preview exported from the ${source}`, async ({ page }) => {
+    const out = path.join(d.project, source === "CLI" ? "tune-cli.decide.html" : "tune-round.decide.html");
+    if (source === "CLI") {
+      const file = writeFile(d.project, "tune.questions.json", JSON.stringify(tune()));
+      execFileSync(process.execPath, [path.join(repo, "decide.mjs"), "export", file, "--out", out], {
+        cwd: d.project,
+        env: { ...process.env, HOME: d.dir, DECIDE_HOME: path.join(d.dir, "cli-home"), BROWSER: "none" },
+      });
+    } else {
+      const id = await d.open(tune());
+      await d.must("POST", `/api/rounds/${id}/export`, { out });
+    }
+    await page.goto("file://" + out);
+    const names = frameOf(page).locator(".names");
+    await expect(names).toHaveCSS("color", "rgb(59, 108, 255)");
+    await card(page, "card").locator('.tn-chip[data-preset="Packed"]').click();
+    await expect(slider(page, "Density")).toHaveAttribute("aria-valuenow", "9");
+    await expect(names).toHaveCSS("color", "rgb(214, 36, 95)");
+  });
+}
 
 test("remember saves a snapshot and the choice reaches the server", async ({ page }) => {
   const id = await openTune(page);

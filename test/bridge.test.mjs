@@ -19,6 +19,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { createRoots } from "../lib/assets.mjs";
 import { BRIDGE, hasBridge, injectBridge } from "../lib/bridge.mjs";
+import { buildExport, EXPORT_LIMIT_MB, inlineMedia } from "../lib/export.mjs";
 import { ASSET_CSP } from "../lib/http.mjs";
 import { startServer } from "../lib/server.mjs";
 import { openProject } from "../lib/project.mjs";
@@ -52,6 +53,38 @@ test("only a tune question's preview is marked for the bridge", async (t) => {
   assert.equal(roots.bridgeFor(tune.replace("card.html", "missing.html")), false);
   assert.equal(roots.bridgeFor(roots.publishFile(path.join(dir, "m", "other.html"))), false);
   assert.equal(roots.bridgeFor(roots.publishDir(path.join(dir, "m", "other.html"), { bridge: true })), true, "the flag on publishDir");
+});
+
+test("offline mockups get the bridge only when marked, and each copy counts toward the limit", async (t) => {
+  const dir = await scratchDir(t);
+  const roots = createRoots({ home: homeOf(dir) });
+  for (const name of ["card.html", "plain.html"]) writeFileSync(path.join(dir, name), MOCKUP);
+  const tune = roots.publishDir(path.join(dir, "card.html"), { bridge: true });
+  const plain = roots.publishDir(path.join(dir, "plain.html"));
+  const inline = (urls, extra = 0) => inlineMedia(urls, roots.fileFor, { bridgeFor: roots.bridgeFor, extra });
+  const { view, bytes } = inline([tune, plain]);
+  const decode = (uri) => Buffer.from(uri.split(",")[1], "base64").toString();
+  assert.equal(decode(view[0]), injectBridge(MOCKUP));
+  assert.equal(decode(view[1]), MOCKUP);
+  const extra = EXPORT_LIMIT_MB * 1024 * 1024 - bytes;
+  assert.doesNotThrow(() => inline([tune, plain], extra));
+  assert.throws(() => inline([tune, tune], extra), /60 MB/);
+});
+
+test("a plain round sharing a mockup with a tune round exports the original document", async (t) => {
+  const dir = await scratchDir(t);
+  const roots = createRoots({ home: homeOf(dir) });
+  const file = path.join(dir, "shared.html");
+  writeFileSync(file, MOCKUP);
+  const preview = { local: true, src: file };
+  const shared = roots.publishNode({ type: "tune", preview });
+  const plain = roots.publishNode({ type: "single", preview });
+  assert.equal(shared.preview.src, plain.preview.src);
+  const spec = { title: "Plain", questions: [plain] };
+  const { html } = buildExport({ id: "plain", spec }, roots.fileFor, { bridgeFor: roots.bridgeFor });
+  const payload = JSON.parse(html.match(/id="decide-export">(.+?)<\/script>/s)[1]);
+  const data = payload.round.spec.questions[0].preview.src.split(",")[1];
+  assert.equal(Buffer.from(data, "base64").toString(), MOCKUP);
 });
 
 test("the server injects the bridge into a tune mockup only and keeps ASSET_CSP", async (t) => {
