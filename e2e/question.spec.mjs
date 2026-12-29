@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { startDecide, spec } from "./helpers.mjs";
-import { card, openMoreActions, openRound, opt, serverAnswer, until } from "./ui.mjs";
+import { card, clickAfterLayout, openMoreActions, openRound, opt, serverAnswer, until } from "./ui.mjs";
 
 let d;
 test.beforeAll(async () => {
@@ -67,7 +67,7 @@ test("the footer shows the everyday controls and reveals the rare actions on dem
     "Ask the agent", "Note", "Own option", "More actions", "Yes, but…", "None, suggest others", "Later", "File", "Agent decides", "Skip",
   ]);
   const skip = footer.getByRole("button", { name: "Skip", exact: true });
-  await skip.click();
+  await clickAfterLayout(skip, footer);
   await expect(skip).toHaveAttribute("aria-pressed", "true");
   await skip.press("Escape");
   await expect(more).toBeFocused();
@@ -166,7 +166,7 @@ test("Yes, but keeps the whole answer across a reload", async ({ page }) => {
   await c.locator('[data-act="note"]').click();
   await c.locator(".note-wrap textarea").fill("Retain the backups.");
   await openMoreActions(c);
-  await c.locator('[data-quick="yes"]').click();
+  await clickAfterLayout(c.locator('[data-quick="yes"]'), c.locator(".actions"));
   await c.locator(".quick-input").fill("only in staging");
   await c.locator(".quick-save").click();
   await expect(page.locator(".bar-save")).toHaveAttribute("data-status", "saved");
@@ -266,7 +266,8 @@ test("taking back None drops its reason and keeps an independent note", async ({
   await openMoreActions(c);
   await c.locator('[data-quick="none"]').click();
   await c.locator(".quick-input").fill("Try another database");
-  await c.locator(".quick-save").click();
+  await clickAfterLayout(c.locator(".quick-save"), c.locator(".quick-panel"));
+  await expect(c.locator(".quick-state")).toContainText("Try another database");
   await expect(page.locator(".bar-save")).toHaveAttribute("data-status", "saved");
   await page.reload();
   await c.locator(".quick-state").click();
@@ -303,7 +304,7 @@ test("a condition stays with the choice it describes when comparing, switching b
   const c = card(page, "db");
   await opt(page, "db", "pg").click();
   await openMoreActions(c);
-  await c.locator('[data-quick="yes"]').click();
+  await clickAfterLayout(c.locator('[data-quick="yes"]'), c.locator(".actions"));
   await c.locator(".quick-input").fill("Back up the Postgres cluster");
   await c.locator(".quick-save").click();
   await c.locator(".option-compare").click();
@@ -329,13 +330,14 @@ test("Done brings an unfinished condition back before it can send an old answer"
   const c = card(page, "db");
   await opt(page, "db", "pg").click();
   await openMoreActions(c);
-  await c.locator('[data-quick="yes"]').click();
+  await clickAfterLayout(c.locator('[data-quick="yes"]'), c.locator(".actions"));
   const field = c.locator(".quick-input");
   await field.fill("Only in staging");
   await field.press("Enter");
-  await c.locator(".quick-state").click();
+  const state = c.locator(".quick-state");
+  await clickAfterLayout(state, state);
   await field.fill("After migration");
-  await c.locator(".quick-state").click();
+  await state.click();
   await expect(field).toHaveValue("After migration", { timeout: 1000 });
   await page.locator(".bar-done").click();
   await expect(field).toBeFocused({ timeout: 1200 });
@@ -411,7 +413,7 @@ test("two unfinished conditions stay separate while comparing options", async ({
   for (const [option, text] of [["pg", "After the migration"], ["sqlite", "Only on this device"]]) {
     await opt(page, "db", option).click();
     if (await c.locator('.action-more[aria-expanded="false"]').count()) await openMoreActions(c);
-    await c.locator('[data-quick="yes"]').click();
+    await clickAfterLayout(c.locator('[data-quick="yes"]'), c.locator(".actions"));
     await expect(input).toHaveValue("");
     await input.fill(text);
   }

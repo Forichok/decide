@@ -9,35 +9,58 @@ export const SEEN_DELAY_MS = 1000;
 // the next batch.
 export function seenReporter(send, { delay = SEEN_DELAY_MS, known = [] } = {}) {
   const sent = new Set(known);
-  let queue = new Set();
+  const queue = new Set();
   let timer = null;
-  const flush = () => {
+  let settling = false;
+  let closed = false;
+  const clearBatchTimer = () => {
     clearTimeout(timer);
     timer = null;
-    if (!queue.size) return;
-    const ids = [...queue];
-    queue = new Set();
-    for (const id of ids) sent.add(id);
-    Promise.resolve()
-      .then(() => send(ids))
-      .catch(() => {
+  };
+  const flush = () => {
+    queueMicrotask(async () => {
+      clearBatchTimer();
+      if (settling || closed || !queue.size) return;
+      const ids = [...queue];
+      queue.clear();
+      for (const id of ids) sent.add(id);
+      try {
+        await send(ids);
+      } catch {
         for (const id of ids) sent.delete(id);
-      });
+      }
+    });
+  };
+  const schedule = () => {
+    if (!settling && !closed && queue.size) timer ??= setTimeout(flush, delay);
+  };
+  const drop = () => {
+    closed = true;
+    clearBatchTimer();
+    queue.clear();
   };
   return {
     add(id) {
       const key = String(id ?? "");
-      if (!key || sent.has(key) || queue.has(key)) return;
+      if (closed || !key || sent.has(key) || queue.has(key)) return;
       queue.add(key);
-      timer ??= setTimeout(flush, delay);
+      schedule();
     },
     flush,
     stop: flush,
-    // The round is settled: what is still waiting has nowhere to go.
-    drop() {
-      clearTimeout(timer);
-      timer = null;
-      queue = new Set();
+    drop,
+    // Pause queued marks until the submit result is known. Resume the batch if submit fails.
+    async settle(finish) {
+      settling = true;
+      clearBatchTimer();
+      try {
+        const result = await finish();
+        drop();
+        return result;
+      } finally {
+        settling = false;
+        schedule();
+      }
     },
   };
 }

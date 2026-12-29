@@ -19,7 +19,10 @@ export function describe(q, r, w) {
   let value = "";
   if (Number.isFinite(r.value)) {
     const v = clamp(r.value);
-    const side = v === 50 ? "in the middle" : `toward ${q.poles[v > 50 ? 1 : 0]}`;
+    const pole = q.poles[v > 50 ? 1 : 0];
+    const side = v === 50
+      ? w.t?.("sum.tradeoffMiddle") ?? "in the middle"
+      : w.t?.("sum.tradeoffToward", pole) ?? `toward ${pole}`;
     value = `${v}/100 (${q.poles[0]} ↔ ${q.poles[1]}), ${side}`;
   }
   return joinParts(ownPart(r, w), value);

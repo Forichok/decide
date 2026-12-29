@@ -160,8 +160,6 @@ export function createStore(net, { setTimer = setTimeout, clearTimer = clearTime
 
   // ---- what the server says
 
-  const writing = (r, kind, qid) => r.writes.has(`${kind}:${qid}`);
-
   // A value the server holds for a question this page is writing: kept until the write lands.
   function remember(w, seq, field, value) {
     if (!w.seen || seq > w.seen.seq) w.seen = { seq, field, value };
@@ -179,14 +177,19 @@ export function createStore(net, { setTimer = setTimeout, clearTimer = clearTime
   // The round as the server has it, with this page's unsaved writes on top. Returns the changed question ids.
   function adopt(data) {
     const r = roundOf(data.id);
+    const seq = Number(data.seq) || 0;
+    if (seq < r.seq) return [];
     const changed = new Set();
-    r.seq = Number(data.seq) || 0;
+    r.seq = seq;
     for (const [field, kind] of Object.entries(KINDS)) {
       const theirs = data[field] && typeof data[field] === "object" ? data[field] : {};
       const next = { ...theirs };
       for (const qid of new Set([...Object.keys(r[field]), ...Object.keys(next)])) {
-        if (writing(r, kind, qid)) {
-          remember(r.writes.get(`${kind}:${qid}`), r.seq, field, next[qid] ?? null);
+        const key = `${kind}:${qid}`;
+        const write = r.writes.get(key);
+        if (write) remember(write, seq, field, next[qid] ?? null);
+        // A write can be acknowledged while a previously read snapshot is still in flight.
+        if (write || (r.acked.get(key) || 0) > seq) {
           if (qid in r[field]) next[qid] = r[field][qid];
           else delete next[qid];
         } else if (r.loaded && !same(r[field][qid], next[qid])) changed.add(qid);
@@ -201,11 +204,19 @@ export function createStore(net, { setTimer = setTimeout, clearTimer = clearTime
     if (r.fetching) return r.fetching;
     r.fetching = Promise.resolve()
       .then(() => net.getRound(r.id))
+      .catch(async (err) => {
+        // A single reset can lose the snapshot while the event stream stays healthy.
+        // Keep buffering events and share one retry with the view that requested it.
+        if (final(err)) throw err;
+        await new Promise((resolve) => setTimer(resolve, BACKOFF[0]));
+        return net.getRound(r.id);
+      })
       .then((data) => {
         r.fetching = null;
         const changed = new Set(adopt(data));
         for (const d of r.buffer.splice(0)) for (const qid of applyChange(r, d)) changed.add(qid);
         notify(r, [...changed]);
+        return data;
       })
       .catch(() => {
         r.fetching = null;
@@ -234,7 +245,9 @@ export function createStore(net, { setTimer = setTimeout, clearTimer = clearTime
   }
 
   function onRound(d) {
-    const r = d && rounds.get(d.round);
+    // A view change can arrive at the same sequence as the answer that triggered it.
+    if (!Object.keys(KINDS).some((field) => d?.patch?.[field])) return;
+    const r = rounds.get(d.round);
     if (!r || !r.loaded) return;
     if (r.fetching) return void r.buffer.push(d);
     notify(r, applyChange(r, d));
@@ -258,6 +271,8 @@ export function createStore(net, { setTimer = setTimeout, clearTimer = clearTime
   const store = {
     // The round from the server, its answers, notes and flags as this store holds them.
     load: async (roundId) => store.adopt(await net.getRound(roundId)),
+    // Share an in-flight recovery with the page that needs the round's view and issues.
+    refresh: (roundId) => refetch(roundOf(roundId)),
     // A round the page fetched itself: the store takes its answers, notes and flags. Returns the round
     // with them as the store holds them (this page's unsaved writes on top).
     adopt(data) {

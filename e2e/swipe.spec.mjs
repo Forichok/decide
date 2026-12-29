@@ -205,6 +205,8 @@ test.describe("touch gestures", () => {
     await expect(front(page)).not.toHaveClass(/dragging|fly-/);
     expect((await d.round(id)).swipe.answers).toEqual({});
 
+    // Measure the heading once the cancelled drag has sprung back.
+    await expect(front(page)).toHaveCSS("transform", "none");
     await swipe(120);
     await expect(front(page)).toHaveAttribute("data-card", "c2");
     await swipe(-120);

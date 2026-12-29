@@ -29,6 +29,8 @@ test("dependsOn and showIf rules become edges, resolved to record ids", () => {
   assert.ok(has("r-1/db", "r-2/host", "dependsOn"), "a round id resolves to its first record");
   assert.ok(has("r-1/db", "r-2/pool", "dependsOn"), "a bare question id resolves to the latest record with it");
   assert.ok(has("r-2/host", "r-2/x", "rule"), "a showIf is an edge from the question it asks about");
+  assert.match(graphMermaid(g), /-- if -->/);
+  assert.match(graphMermaid(g, "ru"), /-- если -->/);
 });
 
 test("a supersede line is an edge from the new round to the old one, and the old node is marked", () => {
@@ -43,6 +45,8 @@ test("a supersede line is an edge from the new round to the old one, and the old
   assert.match(src, /^flowchart LR/);
   assert.match(src, /:::old/);
   assert.match(src, /-\. supersedes \.->/);
+  assert.match(graphMermaid(g, "ru"), /-\. заменяет \.->/);
+  assert.equal(graphMermaid(g, "unknown"), src);
 });
 
 test("an edge to something unknown is dropped; titles cannot break the Mermaid source", () => {
@@ -90,6 +94,21 @@ export function seedHome(home, { a = 30, b = 20 } = {}) {
   }
   return roots;
 }
+
+test("/api/map localizes edge labels without translating the recorded titles", async (t) => {
+  const dir = await scratchDir(t);
+  const home = homeOf(dir);
+  const [alpha] = seedHome(home, { a: 2, b: 0 });
+  supersedeJournal(dataDirFor(projectRoot(alpha), home), { round: "alpha-1", by: "alpha-2", reason: "changed" });
+  const server = await spawnServer(t, home);
+  const map = async (q = "") => (await fetch(`http://127.0.0.1:${server.port}/api/map${q}`)).json();
+  const english = await map();
+  const russian = await map("?lang=ru");
+  assert.deepEqual(russian.nodes, english.nodes);
+  assert.match(russian.mermaid, /alpha question 1/);
+  assert.match(russian.mermaid, /-\. заменяет \.->/);
+  assert.match(english.mermaid, /-\. supersedes \.->/);
+});
 
 test("/api/map lists the projects, takes project= and round=, and offers rounds only when trimmed", async (t) => {
   const dir = await scratchDir(t);

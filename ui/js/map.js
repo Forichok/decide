@@ -4,7 +4,7 @@
 // neighbourhood (round=…), and the page says so.
 
 import { h } from "./dom.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { getMap } from "./net.js";
 import { offline } from "./net.js";
 import { openLightbox } from "./overlays.js";
@@ -21,7 +21,7 @@ export async function paintMap(box, { round = "", project = "" } = {}) {
   box.replaceChildren(h("p.jr-empty", {}, t("map.loading")));
   let graph;
   try {
-    graph = await getMap(round, project);
+    graph = await getMap(round, project, lang);
   } catch {
     box.replaceChildren(h("p.jr-empty", {}, t("journalPage.failed")));
     return;

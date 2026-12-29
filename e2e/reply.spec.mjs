@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { startDecide, spec } from "./helpers.mjs";
-import { card, openMoreActions, openRound, opt, until } from "./ui.mjs";
+import { card, clickAfterLayout, openMoreActions, openRound, opt, until } from "./ui.mjs";
 
 let d;
 test.beforeAll(async () => {
@@ -57,10 +57,11 @@ test("a reply that carries a patch lists under it what it changed", async ({ pag
 test("'none, suggest others' reaches a listening agent as a request", async ({ page }) => {
   const id = await d.open(spec(), { live: true });
   await openRound(page, d, id);
-  await openMoreActions(card(page, "db"));
-  await card(page, "db").locator('[data-quick="none"]').click();
-  await card(page, "db").locator(".quick-input").fill("something managed");
-  await card(page, "db").locator(".quick-save").click();
+  const db = card(page, "db");
+  await openMoreActions(db);
+  await clickAfterLayout(db.locator('[data-quick="none"]'), db.locator(".actions"));
+  await db.locator(".quick-input").fill("something managed");
+  await clickAfterLayout(db.locator(".quick-save"));
   const req = await takeKind(id, "request");
   expect(req, "the agent gets a request").toBeTruthy();
   expect(JSON.stringify(req.payload)).toContain("something managed");

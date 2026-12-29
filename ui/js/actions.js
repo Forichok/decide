@@ -22,8 +22,7 @@ async function run(button, fn, done) {
 export function roundActions(id, minutes) {
   const exportBtn = h("button.icon-btn", { type: "button", title: t("actions.export"), "aria-label": t("actions.export"), html: icon("download") });
   exportBtn.onclick = () => run(exportBtn, () => exportRoundFile(id), (r) => toast(t("actions.exported", r.file)));
-  if (minutes < FIT_MINUTES) return h("div.actions-row", {}, exportBtn);
-  const fitBtn = h("button.chip.ghost.fit-btn", { type: "button", title: t("actions.fitHint", FIT_MINUTES), "aria-label": t("actions.fit", FIT_MINUTES) },
+  const fitBtn = h("button.chip.ghost.fit-btn", { type: "button", title: t("actions.fitHint", FIT_MINUTES), "aria-label": t("actions.fit", FIT_MINUTES), hidden: minutes < FIT_MINUTES },
     h("span", { html: icon("clock") }), h("span.fit-label", {}, t("actions.fit", FIT_MINUTES)));
   fitBtn.onclick = () =>
     run(
@@ -31,7 +30,9 @@ export function roundActions(id, minutes) {
       () => fitRound(id, FIT_MINUTES),
       () => location.reload(),
     );
-  return h("div.actions-row", {}, fitBtn, exportBtn);
+  const actions = h("div.actions-row", {}, fitBtn, exportBtn);
+  actions.setEstimate = (estimate) => { fitBtn.hidden = estimate < FIT_MINUTES; };
+  return actions;
 }
 
 // On an answered round.

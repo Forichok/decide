@@ -55,8 +55,13 @@ export function check(q, raw, { warn }) {
 }
 export function describe(q, r, w) {
   if (!r.winner) return ownPart(r, w);
-  const order = Array.isArray(r.order) ? ` (${r.order.map((id) => optionLabel(q, id)).join(" > ")}; ${r.pairs?.length ?? 0} pairs)` : "";
-  return joinParts(ownPart(r, w), `winner: ${optionLabel(q, r.winner)}${order}`);
+  const name = optionLabel(q, r.winner);
+  const winner = w.t?.("versus.won", name) ?? `winner: ${name}`;
+  if (!Array.isArray(r.order)) return joinParts(ownPart(r, w), winner);
+  const order = r.order.map((id) => optionLabel(q, id)).join(" > ");
+  const count = r.pairs?.length ?? 0;
+  const pairs = w.t?.("sum.versusPairs", count) ?? `${count} pairs`;
+  return joinParts(ownPart(r, w), `${winner} (${order}; ${pairs})`);
 }
 export const badge = (q, t) => t("badge.versus");
 // The recommendation is a pick, not a duel: it does not fill the question in.
@@ -124,12 +129,12 @@ export function render(q, ctx) {
     const content = s.done
       ? h("ol.vs-order", {}, s.order.map((id) => h("li", {}, optionLabel(q, id), ctx.issueCards?.(byId.get(id), { compact: true }))))
       : h("div.vs-pair", {}, side(s.next[0], "left"), h("span.vs-or", {}, t("versus.or")), side(s.next[1], "right"));
-    root.replaceChildren(
+    root.replaceChildren(...[
       h("p.vs-count", {}, s.done ? t("versus.won", optionLabel(q, s.winner)) : t("versus.pair", s.pairs.length + 1, total)),
       content,
       !s.done && h("p.vs-hint", {}, t("versus.hint")),
       undo,
-    );
+    ].filter(Boolean));
     if (moveFocus) root.focus({ preventScroll: true });
     if (entered) play(content, [{ opacity: 0.7, translate: "0 5px" }, { opacity: 1, translate: "0 0" }], { duration: 170 });
   };

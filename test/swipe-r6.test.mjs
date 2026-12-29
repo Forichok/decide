@@ -285,6 +285,34 @@ test("seen reporter: one batch per delay, known ids skipped, a failed batch give
   assert.equal(calls.length, 2);
 });
 
+test("seen reporter: submit proceeds while a seen response is pending", async () => {
+  const calls = [];
+  let release;
+  const response = new Promise((resolve) => { release = resolve; });
+  const rep = seenReporter((ids) => {
+    calls.push(ids);
+    return response;
+  });
+  rep.add("in-flight");
+  rep.flush();
+  await Promise.resolve();
+  assert.deepEqual(calls, [["in-flight"]]);
+
+  rep.add("queued");
+  rep.flush();
+  const submitted = rep.settle(() => {
+    calls.push("submit");
+    return "sent";
+  });
+  try {
+    await Promise.resolve();
+    assert.deepEqual([...calls], [["in-flight"], "submit"]);
+    assert.equal(await submitted, "sent");
+  } finally {
+    release();
+  }
+});
+
 test("store: a set on a swipe card with media changes what it names and keeps the media and the answer", async (t) => {
   const { open, args } = await setup(t);
   const specDir = path.dirname(args.specFile);

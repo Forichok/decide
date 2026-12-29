@@ -15,8 +15,8 @@ import { noteArea, paintFiles } from "./extras.js";
 import { credit, renderHeader } from "./header.js";
 import { renderToc, syncProgress, syncToc, trackCurrent } from "./nav.js";
 import { openLightbox, openModal, openZoom, toast } from "./overlays.js";
-import { emptyAnswer, isResolved, isVisible, progress, withLists, withRecommendation } from "./logic.js";
-import { askAgent, holdReload, keepAnswer, markSeen, restoreItem, sendWords, uploadFile } from "./net.js";
+import { emptyAnswer, isResolved, isVisible, planAnswers, progress, withLists, withRecommendation } from "./logic.js";
+import { askAgent, holdReload, keepAnswer, markSeen, restoreItem, sendWords, submitRound, uploadFile } from "./net.js";
 import { seenReporter, watchSeen } from "./seen.js";
 import { paintRemoved, paintState, resolve, sigOf } from "./states.js";
 
@@ -34,6 +34,7 @@ export function mountRound(data, env) {
   const { spec } = round;
   // What the agent's patches did to the items (view.items) is part of the spec the page shows, a reload included.
   mergeItems(spec, round.view);
+  spec.estimateMin = round.view?.estimateMin ?? spec.estimateMin;
   const draft = round.draft || {};
   // A round from before 3.0 keeps every answer in its draft; the server reads those into `answers` too.
   const saved = round.answers || draft.answers || {};
@@ -98,7 +99,7 @@ export function mountRound(data, env) {
     question: qid => qById.get(qid),
     available(q) {
       const st = states();
-      if (qById.get(q.id) !== q || st.ghosts.has(q.id) || !isVisible(q, answers)) return [];
+      if (qById.get(q.id) !== q || st.ghosts.has(q.id) || !isVisible(q, answers, st.forced)) return [];
       return q.options.filter(o => !st.removed.get(q.id)?.has(o.id));
     },
     ui: s.ui,
@@ -417,8 +418,9 @@ export function mountRound(data, env) {
   const liveSpec = (st) => ({ ...spec, questions: spec.questions.filter((q) => !st.ghosts.has(q.id)) });
   function syncChrome() {
     const st = states();
-    panel?.paint(spec.questions.filter((q) => !st.ghosts.has(q.id) && isVisible(q, answers) && !isResolved(q, answers[q.id])).map((q) => q.title));
-    const p = progress(liveSpec(st), answers);
+    panel?.paint(spec.questions.filter((q) => !st.ghosts.has(q.id) && isVisible(q, answers, st.forced) && !isResolved(q, answers[q.id])).map((q) => q.title));
+    const active = liveSpec(st);
+    const p = progress(active, answers, st.forced);
     if (!panel && briefOf()?.length) {
       panel = taskPanel(spec, briefOf());
       $("#main").children[0]?.after(panel.el);
@@ -428,9 +430,9 @@ export function mountRound(data, env) {
     finder.sync();
     ctx.syncPair?.();
     const left = p.total - p.resolved;
-    syncToc(spec, answers, tracker?.get());
+    syncToc(spec, answers, tracker?.get(), st.forced);
     const bar = $("#bar");
-    syncProgress(liveSpec(st), answers, tracker?.get(), env.go);
+    syncProgress(active, answers, tracker?.get(), env.go, st.forced);
     bar.classList.toggle("complete", left === 0);
     document.title = `${left ? `(${left}) ` : "✓ "}${spec.title} — decide`;
   }
@@ -475,7 +477,11 @@ export function mountRound(data, env) {
     );
   }
 
-  const onCurrent = () => (syncToc(spec, answers, tracker?.get()), syncProgress(liveSpec(states()), answers, tracker?.get(), env.go));
+  const onCurrent = () => {
+    const st = states();
+    syncToc(spec, answers, tracker?.get(), st.forced);
+    syncProgress(liveSpec(st), answers, tracker?.get(), env.go, st.forced);
+  };
 
   // ---- render
   const main = $("#main");
@@ -515,7 +521,8 @@ export function mountRound(data, env) {
     commentFilesBox,
   );
   panel = briefOf()?.length ? taskPanel(spec, briefOf()) : null;
-  main.replaceChildren(renderHeader(spec, { ...env, answers, live, listening: round.listening }), ...(panel ? [panel.el] : []), ...blocks, final, credit());
+  const header = renderHeader(spec, { ...env, answers, live, listening: round.listening });
+  main.replaceChildren(header, ...(panel ? [panel.el] : []), ...blocks, final, credit());
   paintComment();
   document.body.classList.toggle("no-toc", spec.questions.length < 4);
   renderToc(spec, env.go);
@@ -525,7 +532,8 @@ export function mountRound(data, env) {
   syncAll();
   const stopScroll = keepScroll(round.id, () => spec.questions.map((q) => card(q.id)).filter((c) => c && !c.hidden));
   // What the user has seen goes to the server in batches: an agent's patch then greys it out, never drops it.
-  const seen = watchSeen(seenReporter((ids) => markSeen(round.id, ids), { known: round.view?.seen || [] }));
+  const reporter = seenReporter((ids) => markSeen(round.id, ids), { known: round.view?.seen || [] });
+  const seen = watchSeen(reporter);
   const watchCards = () => seen.observe(spec.questions.map((q) => card(q.id)).filter((c) => c && !c.hidden));
   watchCards();
 
@@ -536,9 +544,13 @@ export function mountRound(data, env) {
     ctx,
     card,
     question: ctx.question,
-    activeSpec: () => liveSpec(states()),
+    plan(fill) {
+      const st = states();
+      return planAnswers(liveSpec(st), answers, { fill, forced: st.forced });
+    },
     comment: () => s.comment,
     payload: (final) => ({ answers: final, comment: s.comment.trim(), attachments: s.commentFiles, elapsedSec: elapsed() }),
+    submit: (payload) => reporter.settle(() => submitRound(round.id, payload)),
     find: finder.open,
     focusPendingEdit() {
       const input = $(".card:not([hidden]):not(.st-ghost) .quick-panel[data-dirty]:not([hidden]) .quick-input", main);
@@ -566,6 +578,10 @@ export function mountRound(data, env) {
     // Reactive rounds: the server's view arrives (state event or reload); Done waits for unchecked answers.
     setView(view) {
       react.view = view || null;
+      if (Number.isFinite(view?.estimateMin) && view.estimateMin !== spec.estimateMin) {
+        spec.estimateMin = view.estimateMin;
+        header.setEstimate(spec.estimateMin);
+      }
       stamp();
       paintItems();
       syncAll();

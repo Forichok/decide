@@ -21,16 +21,33 @@ export function check(q, raw) {
   return { ...rest, derived };
 }
 
-const shortValue = (k, v) => (k.kind === "toggle" ? (v ? "on" : "off") : k.kind === "image" ? (v ? "picture" : "none") : k.kind === "range" ? `${v}${k.unit ?? ""}` : `"${v}"`);
+function shortValue(k, v, t) {
+  if (k.kind === "toggle") return v ? t?.("tune.on") ?? "on" : t?.("tune.off") ?? "off";
+  if (k.kind === "image") return t?.("sum.tunePicture") ?? (v ? "picture" : "none");
+  if (k.kind === "range") return `${v}${k.unit ?? ""}`;
+  const label = t && k.kind === "select" ? k.options?.find((o) => o.id === v)?.label ?? v : v;
+  return t?.("sum.tuneQuotedValue", label) ?? `"${label}"`;
+}
 
 export function describe(q, r, w) {
   if (!r.values) return "";
-  const own = q.knobs.filter((k) => k.kind !== "image" || r.values[k.id]).map((k) => `${k.id} ${shortValue(k, r.values[k.id])}`).join(", ");
-  const derived = Object.entries(r.derived ?? {}).filter(([, v]) => v != null).map(([id, v]) => `${id} = ${v}`).join(", ");
-  const saved = r.snapshots?.length ? `saved ${r.snapshots.map((s) => s.name).join(", ")}` : "";
-  const pick = r.picked ? `picked ${r.picked === "now" ? "the current values" : r.picked}` : "";
-  const cand = r.candidates?.length ? `candidates ${r.candidates.join(" and ")}` : "";
-  return joinParts(r.preset && `from "${r.preset}"`, own, derived, saved, pick, cand);
+  const t = w?.t;
+  const own = q.knobs.filter((k) => k.kind !== "image" || r.values[k.id]).map((k) => {
+    const label = t ? k.label ?? k.id : k.id;
+    return `${label} ${shortValue(k, r.values[k.id], t)}`;
+  }).join(", ");
+  const derived = Object.entries(r.derived ?? {}).filter(([, v]) => v != null).map(([id, v]) => {
+    const label = t ? q.derived?.find((d) => d.id === id)?.label ?? id : id;
+    return `${label} = ${v}`;
+  }).join(", ");
+  const preset = r.preset && (t?.("sum.tunePreset", r.preset) ?? `from "${r.preset}"`);
+  const snapshots = r.snapshots?.map((s) => s.name).join(", ");
+  const saved = r.snapshots?.length && (t?.("sum.tuneSaved", snapshots) ?? `saved ${snapshots}`);
+  const picked = r.picked && (r.picked === "now"
+    ? t?.("sum.tuneCurrent") ?? "picked the current values"
+    : t?.("sum.tunePicked", r.picked) ?? `picked ${r.picked}`);
+  const candidates = r.candidates?.length && (t?.("sum.tuneCandidates", r.candidates) ?? `candidates ${r.candidates.join(" and ")}`);
+  return joinParts(preset, own, derived, saved, picked, candidates);
 }
 
 export function sync(card, q, a) {

@@ -388,3 +388,68 @@ test("store.js: a change after the page's seq applies, its own echo does not, an
   assert.deepEqual(changes[1][0].sort(), ["name", "size"]);
   assert.equal(store.state("r").seq, 20);
 });
+
+
+test("store.js: an older snapshot cannot replace a newer streamed answer", async () => {
+  const net = fakeNet();
+  const store = createStore(net);
+  await store.load("r");
+  net.emit("round", { round: "r", seq: 11, prev: 10, patch: { answers: { color: { selected: ["blue"] } } } });
+  store.adopt(net.round);
+  assert.deepEqual(store.state("r").answers.color, { selected: ["blue"] });
+  assert.equal(store.state("r").seq, 11);
+});
+
+test("store.js: retry a transient catch-up read once, keeping the stream and both readers together", async () => {
+  const net = fakeNet();
+  const timers = manualTimers();
+  const store = createStore(net, timers);
+  await store.load("r");
+  let reads = 0;
+  net.getRound = async () => {
+    if (++reads === 1) throw new TypeError("fetch failed");
+    return { ...net.round, seq: 11, answers: { color: { selected: ["blue"] } } };
+  };
+  net.emit("reconnect");
+  const snapshot = store.refresh("r");
+  await new Promise(setImmediate);
+  net.emit("round", { round: "r", seq: 12, prev: 11, patch: { answers: { size: { selected: ["s"] } } } });
+  assert.equal(store.refresh("r"), snapshot);
+  timers.run();
+  assert.equal((await snapshot).seq, 11);
+  assert.equal(reads, 2);
+  assert.deepEqual(store.state("r").answers, { color: { selected: ["blue"] }, size: { selected: ["s"] } });
+});
+
+test("store.js: bound catch-up attempts and never retry a final refusal", async () => {
+  for (const [status, limit] of [[404, 1], [503, 2]]) {
+    const net = fakeNet();
+    const timers = manualTimers();
+    const store = createStore(net, timers);
+    await store.load("r");
+    let reads = 0;
+    net.getRound = async () => {
+      reads++;
+      throw Object.assign(new Error("unavailable"), { status });
+    };
+    const snapshot = store.refresh("r");
+    await new Promise(setImmediate);
+    timers.run();
+    await new Promise(setImmediate);
+    assert.equal(reads, limit);
+    assert.equal(await snapshot, undefined);
+  }
+});
+
+test("store.js: an older catch-up snapshot preserves a write already acknowledged", async () => {
+  const net = fakeNet();
+  const store = createStore(net);
+  await store.load("r");
+  let reply;
+  net.getRound = () => new Promise((resolve) => { reply = resolve; });
+  net.emit("reconnect");
+  await store.saveAnswer("r", "color", { selected: ["blue"] });
+  reply(net.round);
+  await new Promise(setImmediate);
+  assert.deepEqual(store.state("r").answers.color, { selected: ["blue"] });
+});

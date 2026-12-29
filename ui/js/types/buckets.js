@@ -58,7 +58,7 @@ export function describe(q, r, w) {
   const b = normalise(q, r.buckets);
   const parts = q.buckets.filter((k) => b[k.id].length).map((k) => `${k.label}: ${b[k.id].map((id) => optionLabel(q, id)).join(", ")}`);
   const left = q.options.length - Object.values(b).flat().length;
-  if (left) parts.push(`${left} unsorted`);
+  if (left) parts.push(w.t?.("sum.bucketsUnsorted", left) ?? `${left} unsorted`);
   return joinParts(own, parts.join("; "));
 }
 export const badge = (q, t) => t("badge.buckets");

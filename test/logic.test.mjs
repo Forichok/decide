@@ -403,3 +403,56 @@ test("the digest only credits recommendations actually used for unanswered quest
   assert.match(lines[2], /the recommendation.*0\/100/);
   assert.match(lines[3], /up to the agent/);
 });
+
+test("recommendations respect ghosts, explicit input and the original question gates", () => {
+  const { spec } = normalizeSpec({
+    questions: [
+      choice("area"), choice("method"), choice("fee"), choice("menu"),
+      choice("hours", { showIf: { q: "method", in: ["a"] } }),
+      choice("route", { showIf: { q: "method", notIn: ["a"] } }),
+    ],
+    rules: [{ when: { question: "method", in: ["a"] }, do: [{ ghost: ["area", "fee"] }], reason: "Pickup only" }],
+  }, { specDir: tmpdir() });
+  const fill = (answers, mode = "recommend") => logic.finalizeAnswers(spec, answers, { fill: mode });
+  assert.deepEqual(Object.keys(fill({})), ["method", "menu"]);
+  const forced = new Map([["hours", "shown"], ["area", "shown"]]);
+  const restored = logic.finalizeAnswers(spec, {}, { fill: "recommend", forced });
+  assert.deepEqual(Object.keys(restored), ["area", "method", "menu", "hours"]);
+  assert.deepEqual(Object.keys(fill({}, "skip")), ["area", "method", "fee", "menu", "route"]);
+  for (const input of [{ selected: ["b"] }, { flag: "skip" }, { flag: "later", revisit: "Friday" }, { note: "Ask first" }, { attachments: ["file"] }]) {
+    const area = { ...logic.emptyAnswer(spec.questions[0]), ...input };
+    const final = fill({ area });
+    assert.deepEqual(final.method, { selected: [], flag: "delegate", auto: true });
+    assert.deepEqual(final.menu.selected, ["a"]);
+    for (const [k, v] of Object.entries(input)) assert.deepEqual(final.area[k], v);
+  }
+});
+
+test("automatic answers do not bypass required personal decisions", () => {
+  const { spec } = normalizeSpec({
+    questions: [choice("method"), choice("area", { mine: true })],
+    rules: [{ when: { question: "method", in: ["a"] }, do: [{ ghost: "area" }], reason: "Pickup only" }],
+  }, { specDir: tmpdir() });
+  const plan = logic.planAnswers(spec, {}, { fill: true });
+  assert.deepEqual(plan.open.map(q => q.id), ["method", "area"]);
+  assert.deepEqual(plan.answers.method, { selected: [], flag: "delegate", auto: true });
+  assert.deepEqual(plan.answers.area, { selected: [], flag: "skip", auto: true });
+});
+
+test("delegation after a conflict does not turn an untouched rank or slider into a decision", async () => {
+  const { evaluate } = await import("../ui/js/rules.js");
+  for (const method of [
+    choice("method", { type: "rank", default: ["a", "b"] }),
+    { id: "method", title: "When?", type: "tradeoff", poles: ["Now", "Later"], recommendedAt: 0 },
+  ]) {
+    const { spec } = normalizeSpec({
+      questions: [method, choice("area")],
+      rules: [{ when: { question: "method", answered: true }, do: [{ ghost: "area" }], reason: "Pickup only" }],
+    }, { specDir: tmpdir() });
+    const area = { ...logic.emptyAnswer(spec.questions[1]), selected: ["b"] };
+    const result = logic.finalizeAnswers(spec, { area }, { fill: "recommend" });
+    assert.equal(evaluate(spec, result).ghosts.has("area"), false);
+    assert.deepEqual(result.method, { flag: "delegate", auto: true });
+    assert.deepEqual(result.area, { selected: ["b"] });
+  }
+});

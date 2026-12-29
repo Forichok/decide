@@ -12,6 +12,7 @@ import { doneActions } from "./actions.js";
 import { ruleButtons } from "./settings.js";
 
 const words = () => ({
+  t,
   explain: t("sum.explain"),
   skip: t("sum.skip"),
   delegate: t("sum.delegate"),

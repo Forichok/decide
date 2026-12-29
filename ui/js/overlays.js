@@ -6,7 +6,7 @@ import { h, icon, $ } from "./dom.js";
 import { shortcut, t } from "./i18n.js";
 import { mdInline } from "./md.js";
 import { answerIssues, issueCards } from "./issues/index.js";
-import { describe, finalizeAnswers, isResolved, missingMine, usesRecommendation, visibleQuestions } from "./logic.js";
+import { describe, usesRecommendation } from "./logic.js";
 import { sameOrigin } from "./media.js";
 import { startAnnotate } from "./annotate.js";
 
@@ -187,19 +187,32 @@ export function openLightbox(images, start, { onAnnotate, annotate = false, pick
 // What to do with unanswered questions; kept while the page is open.
 let fillMode = "recommend";
 
-export function openReview({ spec, answers, comment, onSend, onJump, askName = null }) {
-  const visible = visibleQuestions(spec, answers);
-  const open = visible.filter((q) => !isResolved(q, answers[q.id]));
-  // Questions marked mine block the send until the user answers them.
-  const mine = missingMine(spec, answers);
-  const proposed = finalizeAnswers(spec, answers, { fill: "recommend" });
-  const allRecommended = open.every(q => usesRecommendation(q, proposed[q.id]));
+// Compare the values and labels the user reviewed, without serializing media.
+export function reviewKey({ questions, open, answers }, comment) {
+  const words = reviewWords();
+  return JSON.stringify([
+    comment, open.map(q => q.id), answers,
+    questions.map(q => [q.id, q.title, q.type, q.mine, describe(q, answers[q.id], words)]),
+  ]);
+}
+
+export function openReview({ plan, comment, onSend, onJump, askName = null }) {
+  const proposed = plan("recommend");
+  const skipped = plan("skip");
+  const mine = proposed.open.filter(q => q.mine && !q.optional);
+  const allRecommended = proposed.open.every(q => usesRecommendation(q, proposed.answers[q.id]));
+  const count = h("p", { id: "rv-open" });
+  let open, reviewed;
   const words = reviewWords();
   const list = h("div.rv-list");
   // The digest marks "left to the agent" with an emoji; on the page it is the same hand as the "Agent decides" chip.
   const handed = (text) => (text.startsWith("🤝 ") ? [h("i.rv-ic", { html: icon("hand") }), text.slice("🤝 ".length)] : [text]);
   const render = () => {
-    const final = fillMode === "recommend" ? proposed : finalizeAnswers(spec, answers, { fill: fillMode });
+    const current = fillMode === "recommend" ? proposed : skipped;
+    const { answers: final, questions: visible } = current;
+    open = current.open;
+    reviewed = reviewKey(current, comment);
+    count.textContent = t("review.open", open.length);
     list.replaceChildren(
       ...visible.flatMap((q, i) => [
         h(
@@ -230,7 +243,7 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
         h(
           "div.rv-body",
           {},
-          h("p", { id: "rv-open" }, t("review.open", open.length)),
+          count,
           h("div.rv-fill", { role: "radiogroup", "aria-labelledby": "rv-open" }, choice("recommend"), choice("skip")),
         ),
       )
@@ -245,7 +258,7 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
     disabled: mine.length > 0,
     "data-autofocus": mine.length || name ? null : "",
     html: `${askName ? t("review.download") : t("review.send")}${icon(askName ? "download" : "arrow")}`,
-    onclick: () => (close(), onSend(fillMode, name?.value.trim() || "")),
+    onclick: () => (close(), onSend(fillMode, name?.value.trim() || "", reviewed)),
   });
   const close = openModal(
     h(
@@ -264,6 +277,7 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
 }
 
 export const reviewWords = () => ({
+  t,
   yesBut: (text) => t("sum.condition", text),
   none: (text) => t("quick.noneSet", text),
   later: (text) => t("sum.later", text),
