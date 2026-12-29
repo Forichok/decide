@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://forichok.github.io/decide/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://forichok.github.io/decide/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://forichok.github.io/decide/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://forichok.github.io/decide/"/>
+  </url>
+  <url>
+    <loc>https://forichok.github.io/decide/ru/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://forichok.github.io/decide/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://forichok.github.io/decide/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://forichok.github.io/decide/"/>
+  </url>
+</urlset>

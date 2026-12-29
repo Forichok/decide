@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>decide — Visual questions for Claude Code and Codex</title>
+  <meta name="description" content="Turn Claude Code and Codex questions into visual choices. Swipe through mockups, review changes and send a brief back to your agent. Try it without installing.">
+  <meta name="theme-color" content="#faf9f7">
+  <link rel="canonical" href="https://forichok.github.io/decide/">
+  <link rel="alternate" hreflang="en" href="https://forichok.github.io/decide/">
+  <link rel="alternate" hreflang="ru" href="https://forichok.github.io/decide/ru/">
+  <link rel="alternate" hreflang="x-default" href="https://forichok.github.io/decide/">
+  <link rel="icon" href="./media/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./media/icon.png">
+  <link rel="preload" as="font" href="./media/type/manrope-latin-wght-normal.woff2" type="font/woff2" crossorigin>
+
+  <link rel="stylesheet" href="./site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="decide">
+  <meta property="og:title" content="decide — Visual questions for Claude Code and Codex">
+  <meta property="og:description" content="Turn Claude Code and Codex questions into visual choices. Swipe through mockups, review changes and send a brief back to your agent. Try it without installing.">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:url" content="https://forichok.github.io/decide/">
+  <meta property="og:image" content="https://forichok.github.io/decide/media/preview.png">
+  <meta property="og:image:alt" content="A decide Swipe card with two illustrated views for a focus timer, sunset and midnight.">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="decide — Visual questions for Claude Code and Codex">
+  <meta name="twitter:description" content="Turn Claude Code and Codex questions into visual choices. Swipe through mockups, review changes and send a brief back to your agent. Try it without installing.">
+  <meta name="twitter:image" content="https://forichok.github.io/decide/media/preview.png">
+  <meta name="twitter:image:alt" content="A decide Swipe card with two illustrated views for a focus timer, sunset and midnight.">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"decide","description":"Turn Claude Code and Codex questions into visual choices. Swipe through mockups, review changes and send a brief back to your agent. Try it without installing.","url":"https://forichok.github.io/decide/","inLanguage":"en","operatingSystem":"macOS, Windows, Linux","applicationCategory":"DeveloperApplication","softwareRequirements":"Node.js 20+, Claude Code or Codex","author":{"@type":"Person","name":"Nikita Udalov","url":"https://github.com/Forichok"},"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://forichok.github.io/decide/media/preview.png","downloadUrl":"https://github.com/Forichok/decide","license":"https://github.com/Forichok/decide/blob/master/LICENSE"}</script>
+  <script defer src="./site.js"></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.47l-5.86 3.08 1.12-6.53-4.75-4.63 6.56-.95Z"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 10h10a6 6 0 0 1 0 12h-2M9 5l-5 5 5 5" transform="translate(0,-2)"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.1 7M3 4v7h7"/></symbol><symbol id="i-deck" viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 5h12M9 2h6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol><symbol id="i-done" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol><symbol id="i-zoom" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V3m-4 4 4-4 4 4M6 10H4v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9h-2"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z" fill="currentColor" stroke-width="2" /></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol><symbol id="i-line" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol><symbol id="i-external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol></svg>
+<a class="skip" href="#demo">Skip to the demo</a>
+<header class="wrap top" id="top">
+  <a class="brand" href="#top" aria-label="decide home"><svg class="logo" viewBox="0 0 52 54" aria-hidden="true"><circle cx="20" cy="34" r="17" fill="#e33370"/><rect x="33" width="11" height="51" rx="5.5" fill="currentColor"/></svg>decide</a>
+  <nav aria-label="Main">
+    <a class="wide" href="#screens">How it works</a>
+    <a class="wide" href="#install">Install</a>
+    <a class="lang" href="./ru/" hreflang="ru" lang="ru" aria-label="RU · Русский" title="Русский"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-globe"></use></svg>RU</a>
+    <a class="star" href="https://github.com/Forichok/decide"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-star"></use></svg><span>Star on GitHub</span></a>
+  </nav>
+</header>
+<main>
+ <div class="hero wrap">
+   <div class="intro">
+     <h1>Your agent asks.<br>You <span>swipe.<svg aria-hidden="true" width="220" height="17" viewBox="0 0 220 17" preserveAspectRatio="none"><path fill="currentColor" d="M1 12C41 2 173-5 218 7Q222 9 216 12C174 6 76 8 6 17Q2 17 1 12Z"/></svg></span></h1>
+     <p>Answer Claude Code and Codex questions in your browser. Compare mockups, pick a direction and send the brief back to your agent.</p>
+     <div class="actions"><a class="primary" href="#install">Install decide <svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-down"></use></svg></a>
+      <span class="fine">Free &amp; open source<br>Runs locally</span>
+     </div>
+   </div>
+   <section class="demo" id="demo" aria-label="Try Swipe" tabindex="-1">
+    <div class="stack">
+     <div class="card">
+      <div class="cardhead"><span class="badge"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-deck"></use></svg> Try Swipe</span><span class="subject">Build a timer</span>
+       <span class="meter" aria-hidden="true"><i></i><i></i><i></i></span>
+       <span class="count"><span class="sr">Step </span><span class="step">1</span> / 3</span></div>
+      <div id="question">
+       <h2 tabindex="-1">Which view helps you focus?</h2>
+       <div class="choices">
+       <button class="choice" type="button" data-choice="0">
+        <span class="art"><img src="./media/sunset.webp" width="1000" height="884" alt="" draggable="false" fetchpriority="high"><span class="overlay" aria-hidden="true"></span></span>
+        <span class="answer"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i reverse"><use href="#i-arrow"></use></svg><span>Sunset</span></span>
+       </button>
+       <button class="choice" type="button" data-choice="1">
+        <span class="art"><img src="./media/midnight.webp" width="1000" height="884" alt="" draggable="false" fetchpriority="high"><span class="overlay" aria-hidden="true"></span></span>
+        <span class="answer"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg><span>Midnight</span></span>
+       </button>
+       </div>
+      </div>
+      <div id="result" hidden>
+       <div class="timer">
+         <div class="clock" role="timer" aria-live="off"><span class="face">25:00</span></div>
+         <div class="clockButtons"><button type="button" data-timer="play"></button><button type="button" data-timer="reset"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-restart"></use></svg></button></div>
+       </div>
+       <p id="brief"></p>
+       <div class="send"><button type="button" class="primary" id="copy-brief"></button><button type="button" class="quiet" id="share"></button></div>
+      </div>
+     </div>
+    </div>
+    <div class="under">
+     <div id="hint"><span class="key-guide">Click a choice, swipe the card or use<span class="sr"> the left and right arrow keys</span> <kbd><svg width="20" height="20" aria-hidden="true" focusable="false" class="i reverse"><use href="#i-arrow"></use></svg></kbd><kbd><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></kbd></span><span class="touch-guide">Tap a choice or swipe the card</span></div>
+     <button type="button" id="undo" hidden><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-undo"></use></svg>Undo</button>
+    </div>
+    <div class="sr" id="spoken" aria-live="polite" aria-atomic="true"></div>
+    <noscript><p>Enable JavaScript to try the interactive demo. You can still browse the screenshots and installation steps.</p></noscript>
+   </section>
+ </div>
+ <section class="screens" id="screens">
+   <div class="wrap">
+    <div class="overline">Inside decide</div>
+    <h2 class="section-title">See the plugin in action.</h2>
+    <div class="gallery">
+     <div class="selector">
+      <a href="#swipe" data-mode="0" id="swipe" aria-current="true"><span class="name">Swipe</span><span class="heading">Pick a layout</span><span class="explanation">See two options at a time. Your agent turns your choices into a brief.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+      <a href="#ask" data-mode="1" id="ask"><span class="name">Ask</span><span class="heading">Adjust a mockup</span><span class="explanation">Try the controls on a live preview. Your agent gets the exact values you picked.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+      <a href="#review" data-mode="2" id="review"><span class="name">Review</span><span class="heading">Review the code</span><span class="explanation">Read a change one chapter at a time. Leave a note on a line and send the review back.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+      <a href="#visual" data-mode="3" id="visual"><span class="name">Visual</span><span class="heading">Point to a problem</span><span class="explanation">Compare before and after. Mark the exact spot your agent should fix.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+     </div>
+     <div class="examples">
+      <figure data-example="0"><a href="./media/swipe-previews-light.webp" aria-label="Enlarge screenshot · Swipe"><img src="./media/swipe-previews-light.webp" alt="Two task list layouts side by side in a Swipe card." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>See two options at a time. Your agent turns your choices into a brief.</figcaption></figure>
+      <figure data-example="1"><a href="./media/tune-1440-light.webp" aria-label="Enlarge screenshot · Ask"><img src="./media/tune-1440-light.webp" alt="A live preview next to its controls in decide." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Try the controls on a live preview. Your agent gets the exact values you picked.</figcaption></figure>
+      <figure data-example="2"><a href="./media/review-light.webp" aria-label="Enlarge screenshot · Review"><img src="./media/review-light.webp" alt="A code change with review chapters and a verdict." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Read a change one chapter at a time. Leave a note on a line and send the review back.</figcaption></figure>
+      <figure data-example="3"><a href="./media/evidence-1440-light.webp" aria-label="Enlarge screenshot · Visual"><img src="./media/evidence-1440-light.webp" alt="Screenshots of the same view before and after a change." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Compare before and after. Mark the exact spot your agent should fix.</figcaption></figure>
+     </div>
+    </div>
+   </div>
+ </section>
+ <section class="setup wrap" id="install">
+   <div>
+    <div class="overline">Get started</div>
+    <h2 class="section-title">Install decide.</h2>
+    <p>You’ll need <a href="https://nodejs.org/en/download">Node.js 20 or newer</a>.</p>
+   </div>
+   <div class="instructions">
+    <nav class="tabs" aria-label="Choose your agent"><a href="#claude" aria-current="true">Claude Code</a><a href="#codex">Codex</a></nav>
+    <section id="claude">
+     <h3>Paste this into Claude Code.</h3>
+     <div class="snippet"><code>/plugin install decide --marketplace Forichok/decide</code><button class="copy" type="button" aria-label="Copy" title="Copy" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+     <details>
+      <summary>Using Claude Code before 2.1.275?</summary>
+      <div class="snippet"><code>/plugin marketplace add Forichok/decide
+/plugin install decide@forichok</code><button class="copy" type="button" aria-label="Copy" title="Copy" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+     </details>
+    </section>
+    <section id="codex">
+     <h3>Run both commands in your terminal.</h3>
+     <div class="snippet"><code>codex plugin marketplace add Forichok/decide
+codex plugin add decide@forichok</code><button class="copy" type="button" aria-label="Copy" title="Copy" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+    </section>
+    <h3>Open a new chat and try this prompt.</h3>
+    <div class="snippet"><code>Use decide in Swipe mode to ask me three questions about a focus timer. Show two options per question and wait for my brief before writing code.</code><button class="copy" type="button" aria-label="Copy" title="Copy" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+   </div>
+ </section>
+ <section class="faq wrap" id="faq">
+  <h2 class="section-title">Good to know.</h2>
+  <div><details><summary>Does the demo call an AI model?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>No. The three questions and timer run in this tab. The demo needs no account or API key. A shared link contains only the three settings you chose.</p></details>
+    <details><summary>What goes back to my agent?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>The installed plugin returns a short summary and saves the full answers as JSON. Your agent can read follow-up questions and update the page while you work.</p></details>
+    <details><summary>Where are my answers stored?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>The local MCP server keeps project history and screenshots under <code>~/.decide/projects/</code> by default. The plugin has no telemetry. Anything your agent reads is subject to your provider’s data policy.</p></details>
+    <details><summary>Does it use my agent quota?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>The plugin runs locally. Your agent uses its usual quota to prepare cards, answer follow-ups and act on the result. Swipe sends choices in batches. A simple yes or no can stay in chat.</p></details></div>
+ </section>
+ <div class="outro">
+  <div class="wrap"><div><h2 class="section-title">Keep decide handy.</h2><p>Save the project on GitHub for your next build.</p></div><a class="star" href="https://github.com/Forichok/decide"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-star"></use></svg><span>Star on GitHub</span></a></div>
+ </div>
+</main>
+<footer class="wrap">
+  <a class="brand" href="#top"><svg class="logo" viewBox="0 0 52 54" aria-hidden="true"><circle cx="20" cy="34" r="17" fill="#e33370"/><rect x="33" width="11" height="51" rx="5.5" fill="currentColor"/></svg>decide</a>
+  <a href="https://github.com/Forichok">By Nikita Udalov</a>
+  <a href="https://github.com/Forichok/decide#readme">Documentation</a>
+  <a href="https://github.com/Forichok/decide/issues">Report a bug</a>
+  <a href="https://github.com/Forichok/decide/blob/master/LICENSE">MIT license</a>
+  <a href="https://forichok.github.io/Agent-Notch/" aria-label="Also by Nikita · Agent Notch">Agent Notch<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-external"></use></svg></a>
+</footer>
+<dialog id="zoom" aria-label="Enlarge screenshot"><button type="button" autofocus aria-label="Close"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-x"></use></svg></button><div tabindex="0" role="group" aria-label="Enlarge screenshot"></div></dialog>
+<div class="toast" role="status" aria-atomic="true"></div>
+</body>
+</html>

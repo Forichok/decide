@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>decide — визуальные вопросы для Claude Code и Codex</title>
+  <meta name="description" content="Сравнивайте макеты, отвечайте на вопросы Claude Code и Codex свайпами и проверяйте работу агента по коду и снимкам. Попробуйте демо без установки.">
+  <meta name="theme-color" content="#faf9f7">
+  <link rel="canonical" href="https://forichok.github.io/decide/ru/">
+  <link rel="alternate" hreflang="en" href="https://forichok.github.io/decide/">
+  <link rel="alternate" hreflang="ru" href="https://forichok.github.io/decide/ru/">
+  <link rel="alternate" hreflang="x-default" href="https://forichok.github.io/decide/">
+  <link rel="icon" href="../media/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../media/icon.png">
+  <link rel="preload" as="font" href="../media/type/manrope-latin-wght-normal.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="../media/type/manrope-cyrillic-wght-normal.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="decide">
+  <meta property="og:title" content="decide — визуальные вопросы для Claude Code и Codex">
+  <meta property="og:description" content="Сравнивайте макеты, отвечайте на вопросы Claude Code и Codex свайпами и проверяйте работу агента по коду и снимкам. Попробуйте демо без установки.">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:url" content="https://forichok.github.io/decide/ru/">
+  <meta property="og:image" content="https://forichok.github.io/decide/media/preview-ru.png">
+  <meta property="og:image:alt" content="Карточка Swipe с двумя фонами для таймера. Закат и полночь.">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="decide — визуальные вопросы для Claude Code и Codex">
+  <meta name="twitter:description" content="Сравнивайте макеты, отвечайте на вопросы Claude Code и Codex свайпами и проверяйте работу агента по коду и снимкам. Попробуйте демо без установки.">
+  <meta name="twitter:image" content="https://forichok.github.io/decide/media/preview-ru.png">
+  <meta name="twitter:image:alt" content="Карточка Swipe с двумя фонами для таймера. Закат и полночь.">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"decide","description":"Сравнивайте макеты, отвечайте на вопросы Claude Code и Codex свайпами и проверяйте работу агента по коду и снимкам. Попробуйте демо без установки.","url":"https://forichok.github.io/decide/ru/","inLanguage":"ru","operatingSystem":"macOS, Windows, Linux","applicationCategory":"DeveloperApplication","softwareRequirements":"Node.js 20+, Claude Code or Codex","author":{"@type":"Person","name":"Nikita Udalov","url":"https://github.com/Forichok"},"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://forichok.github.io/decide/media/preview-ru.png","downloadUrl":"https://github.com/Forichok/decide","license":"https://github.com/Forichok/decide/blob/master/LICENSE"}</script>
+  <script defer src="../site.js"></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.47l-5.86 3.08 1.12-6.53-4.75-4.63 6.56-.95Z"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 10h10a6 6 0 0 1 0 12h-2M9 5l-5 5 5 5" transform="translate(0,-2)"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.1 7M3 4v7h7"/></symbol><symbol id="i-deck" viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 5h12M9 2h6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol><symbol id="i-done" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol><symbol id="i-zoom" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V3m-4 4 4-4 4 4M6 10H4v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9h-2"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z" fill="currentColor" stroke-width="2" /></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol><symbol id="i-line" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol><symbol id="i-external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol></svg>
+<a class="skip" href="#demo">К демо</a>
+<header class="wrap top" id="top">
+  <a class="brand" href="#top" aria-label="decide, в начало"><svg class="logo" viewBox="0 0 52 54" aria-hidden="true"><circle cx="20" cy="34" r="17" fill="#e33370"/><rect x="33" width="11" height="51" rx="5.5" fill="currentColor"/></svg>decide</a>
+  <nav aria-label="Навигация">
+    <a class="wide" href="#screens">Как это работает</a>
+    <a class="wide" href="#install">Установка</a>
+    <a class="lang" href="../" hreflang="en" lang="en" aria-label="EN · English" title="English"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-globe"></use></svg>EN</a>
+    <a class="star" href="https://github.com/Forichok/decide"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-star"></use></svg><span>Поставить звезду</span></a>
+  </nav>
+</header>
+<main>
+ <div class="hero wrap">
+   <div class="intro">
+     <h1>Агент спросил.<br>Вы <span>выбрали.<svg aria-hidden="true" width="220" height="17" viewBox="0 0 220 17" preserveAspectRatio="none"><path fill="currentColor" d="M1 12C41 2 173-5 218 7Q222 9 216 12C174 6 76 8 6 17Q2 17 1 12Z"/></svg></span></h1>
+     <p>Отвечайте на вопросы Claude Code и Codex в браузере. Сравните макеты, выберите вариант и отправьте агенту готовый бриф.</p>
+     <div class="actions"><a class="primary" href="#install">Установить decide <svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-down"></use></svg></a>
+      <span class="fine">Открытый код<br>Работает локально</span>
+     </div>
+   </div>
+   <section class="demo" id="demo" aria-label="Демо Swipe" tabindex="-1">
+    <div class="stack">
+     <div class="card">
+      <div class="cardhead"><span class="badge"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-deck"></use></svg> Демо Swipe</span><span class="subject">Соберите таймер</span>
+       <span class="meter" aria-hidden="true"><i></i><i></i><i></i></span>
+       <span class="count"><span class="sr">Шаг </span><span class="step">1</span> / 3</span></div>
+      <div id="question">
+       <h2 tabindex="-1">Какой фон у таймера?</h2>
+       <div class="choices">
+       <button class="choice" type="button" data-choice="0">
+        <span class="art"><img src="../media/sunset.webp" width="1000" height="884" alt="" draggable="false" fetchpriority="high"><span class="overlay" aria-hidden="true"></span></span>
+        <span class="answer"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i reverse"><use href="#i-arrow"></use></svg><span>Закат</span></span>
+       </button>
+       <button class="choice" type="button" data-choice="1">
+        <span class="art"><img src="../media/midnight.webp" width="1000" height="884" alt="" draggable="false" fetchpriority="high"><span class="overlay" aria-hidden="true"></span></span>
+        <span class="answer"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg><span>Полночь</span></span>
+       </button>
+       </div>
+      </div>
+      <div id="result" hidden>
+       <div class="timer">
+         <div class="clock" role="timer" aria-live="off"><span class="face">25:00</span></div>
+         <div class="clockButtons"><button type="button" data-timer="play"></button><button type="button" data-timer="reset"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-restart"></use></svg></button></div>
+       </div>
+       <p id="brief"></p>
+       <div class="send"><button type="button" class="primary" id="copy-brief"></button><button type="button" class="quiet" id="share"></button></div>
+      </div>
+     </div>
+    </div>
+    <div class="under">
+     <div id="hint"><span class="key-guide">Выберите вариант мышью, свайпом или стрелками <kbd><svg width="20" height="20" aria-hidden="true" focusable="false" class="i reverse"><use href="#i-arrow"></use></svg></kbd><kbd><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></kbd></span><span class="touch-guide">Нажмите на вариант или смахните карточку</span></div>
+     <button type="button" id="undo" hidden><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-undo"></use></svg>Назад</button>
+    </div>
+    <div class="sr" id="spoken" aria-live="polite" aria-atomic="true"></div>
+    <noscript><p>Чтобы попробовать демо, включите JavaScript. Скриншоты и инструкция по установке доступны и без него.</p></noscript>
+   </section>
+ </div>
+ <section class="screens" id="screens">
+   <div class="wrap">
+    <div class="overline">Внутри decide</div>
+    <h2 class="section-title">Как это работает.</h2>
+    <div class="gallery">
+     <div class="selector">
+      <a href="#swipe" data-mode="0" id="swipe" aria-current="true"><span class="name">Swipe</span><span class="heading">Выберите вариант</span><span class="explanation">Сравнивайте макеты попарно. Агент соберёт ваши решения в бриф.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+      <a href="#ask" data-mode="1" id="ask"><span class="name">Ask</span><span class="heading">Настройте макет</span><span class="explanation">Меняйте параметры прямо на странице. Агент получит точные значения.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+      <a href="#review" data-mode="2" id="review"><span class="name">Review</span><span class="heading">Проверьте код</span><span class="explanation">Читайте изменения по главам. Оставьте комментарий у нужной строки и отправьте агенту.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+      <a href="#visual" data-mode="3" id="visual"><span class="name">Visual</span><span class="heading">Покажите, где исправить</span><span class="explanation">Сравните снимки до и после. Отметьте место, которое нужно поправить.</span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-arrow"></use></svg></a>
+     </div>
+     <div class="examples">
+      <figure data-example="0"><a href="../media/swipe-previews-light.webp" aria-label="Увеличить снимок · Swipe"><img src="../media/swipe-previews-light.webp" alt="На карточке Swipe два макета списка задач." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Сравнивайте макеты попарно. Агент соберёт ваши решения в бриф.</figcaption></figure>
+      <figure data-example="1"><a href="../media/tune-1440-light.webp" aria-label="Увеличить снимок · Ask"><img src="../media/tune-1440-light.webp" alt="Интерактивный макет и панель настроек." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Меняйте параметры прямо на странице. Агент получит точные значения.</figcaption></figure>
+      <figure data-example="2"><a href="../media/review-light.webp" aria-label="Увеличить снимок · Review"><img src="../media/review-light.webp" alt="Изменения в коде, список глав и итог проверки." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Читайте изменения по главам. Оставьте комментарий у нужной строки и отправьте агенту.</figcaption></figure>
+      <figure data-example="3"><a href="../media/evidence-1440-light.webp" aria-label="Увеличить снимок · Visual"><img src="../media/evidence-1440-light.webp" alt="Один и тот же экран до и после правки." loading="lazy" decoding="async" width="1440" height="900"><span><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-zoom"></use></svg></span></a><figcaption>Сравните снимки до и после. Отметьте место, которое нужно поправить.</figcaption></figure>
+     </div>
+    </div>
+   </div>
+ </section>
+ <section class="setup wrap" id="install">
+   <div>
+    <div class="overline">Первые шаги</div>
+    <h2 class="section-title">Установка decide.</h2>
+    <p>Понадобится <a href="https://nodejs.org/ru/download">Node.js 20 или новее</a>.</p>
+   </div>
+   <div class="instructions">
+    <nav class="tabs" aria-label="Выберите агента"><a href="#claude" aria-current="true">Claude Code</a><a href="#codex">Codex</a></nav>
+    <section id="claude">
+     <h3>Вставьте команду в чат Claude Code.</h3>
+     <div class="snippet"><code>/plugin install decide --marketplace Forichok/decide</code><button class="copy" type="button" aria-label="Копировать" title="Копировать" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+     <details>
+      <summary>Версия Claude Code ниже 2.1.275?</summary>
+      <div class="snippet"><code>/plugin marketplace add Forichok/decide
+/plugin install decide@forichok</code><button class="copy" type="button" aria-label="Копировать" title="Копировать" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+     </details>
+    </section>
+    <section id="codex">
+     <h3>Выполните обе команды в терминале.</h3>
+     <div class="snippet"><code>codex plugin marketplace add Forichok/decide
+codex plugin add decide@forichok</code><button class="copy" type="button" aria-label="Копировать" title="Копировать" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+    </section>
+    <h3>Откройте новый чат и отправьте запрос.</h3>
+    <div class="snippet"><code>Через decide в режиме Swipe задай мне три вопроса о таймере для работы. Покажи по два варианта. Дождись моего брифа, прежде чем писать код.</code><button class="copy" type="button" aria-label="Копировать" title="Копировать" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-copy"></use></svg></button></div>
+   </div>
+ </section>
+ <section class="faq wrap" id="faq">
+  <h2 class="section-title">Частые вопросы.</h2>
+  <div><details><summary>Демо тратит лимиты модели?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>Нет. Три вопроса и таймер работают в этой вкладке. Для демо не нужны аккаунт и ключ API. В ссылку на таймер попадут только три выбранные настройки.</p></details>
+    <details><summary>Что получит агент?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>Установленный плагин возвращает краткую сводку и сохраняет полные ответы в JSON. Агент может отвечать на уточнения и обновлять страницу, пока вы выбираете.</p></details>
+    <details><summary>Где хранятся ответы?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>Локальный MCP-сервер по умолчанию сохраняет историю проектов и снимки в <code>~/.decide/projects/</code>. Плагин не собирает телеметрию. На данные, которые читает агент, распространяются правила вашего провайдера.</p></details>
+    <details><summary>Как плагин расходует лимиты?<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-line"></use></svg></summary><p>Агент тратит свой обычный лимит, когда готовит карточки, отвечает на уточнения и продолжает работу. Swipe передаёт ответы группами. Простое «да» или «нет» можно оставить в чате.</p></details></div>
+ </section>
+ <div class="outro">
+  <div class="wrap"><div><h2 class="section-title">Сохранить decide.</h2><p>Поставьте звезду на GitHub, чтобы вернуться к плагину в следующем проекте.</p></div><a class="star" href="https://github.com/Forichok/decide"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-star"></use></svg><span>Поставить звезду</span></a></div>
+ </div>
+</main>
+<footer class="wrap">
+  <a class="brand" href="#top"><svg class="logo" viewBox="0 0 52 54" aria-hidden="true"><circle cx="20" cy="34" r="17" fill="#e33370"/><rect x="33" width="11" height="51" rx="5.5" fill="currentColor"/></svg>decide</a>
+  <a href="https://github.com/Forichok">Автор Nikita Udalov</a>
+  <a href="https://github.com/Forichok/decide#readme">Инструкция</a>
+  <a href="https://github.com/Forichok/decide/issues">Сообщить об ошибке</a>
+  <a href="https://github.com/Forichok/decide/blob/master/LICENSE">Лицензия MIT</a>
+  <a href="https://forichok.github.io/Agent-Notch/ru/" aria-label="Ещё один проект автора · Agent Notch">Agent Notch<svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-external"></use></svg></a>
+</footer>
+<dialog id="zoom" aria-label="Увеличить снимок"><button type="button" autofocus aria-label="Закрыть"><svg width="20" height="20" aria-hidden="true" focusable="false" class="i "><use href="#i-x"></use></svg></button><div tabindex="0" role="group" aria-label="Увеличить снимок"></div></dialog>
+<div class="toast" role="status" aria-atomic="true"></div>
+</body>
+</html>
