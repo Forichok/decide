@@ -6,10 +6,12 @@ in one brief.
 
 [Try the demo](https://forichok.github.io/decide/#demo) · [Install](#install) · [Screens](#screens) · [Commands](#commands) · [Changelog](CHANGELOG.md) · [Русский](README.ru.md)
 
-[![Try three swipes to set up a focus timer](https://forichok.github.io/decide/media/preview.png)](https://forichok.github.io/decide/#demo)
+<a href="https://forichok.github.io/decide/reels/start.html?lang=en"><picture>
+  <source media="(prefers-reduced-motion: no-preference)" type="image/webp" srcset="https://forichok.github.io/decide/media/decide-en.webp">
+  <img src="https://forichok.github.io/decide/media/decide-en.jpg" width="1200" height="630" alt="One swipe sends your menu design back to Codex. Watch the 24-second decide demo.">
+</picture></a>
 
-Build a working focus timer in three swipes. The demo runs in your browser
-without an install or an AI account. [Open a sample timer](https://forichok.github.io/decide/#timer=midnight-ring-25)
+[Try the pizzeria demo](https://forichok.github.io/decide/reels/start.html?lang=en&demo=1) · Choose a menu design, try a button color and flag the extra $4 on a pickup order. Download the site you just customized. The demo runs without installing anything or calling a model.
 
 ## Install
 
