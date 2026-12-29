@@ -42,7 +42,8 @@ async function setup(t) {
   const call = async (route, body, agent = false) => {
     const r = await fetch(`http://127.0.0.1:${server.port}/api/${route}`, {
       method: body === undefined ? "GET" : "POST",
-      headers: agent ? asAgent(server.port) : asPage(server.port),
+      // Blocking CLI calls between requests can outlast the server's keep-alive timeout.
+      headers: { ...(agent ? asAgent(server.port) : asPage(server.port)), connection: "close" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: r.status, data: await r.json() };
