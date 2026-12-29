@@ -22,6 +22,7 @@ if (!process.env.DECIDE_HOME) {
 }
 
 export const pluginDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const currentVersion = JSON.parse(readFileSync(path.join(pluginDir, "package.json"), "utf8")).version;
 export const enginePath = path.join(pluginDir, "decide.mjs");
 const JSON_TYPE = { "content-type": "application/json" };
 
@@ -234,7 +235,7 @@ async function listenUntilEnd(context, server) {
 // What daemon.json says about a server this process stands in for: its pid is this live process.
 function nameInHome(home, port, protocol) {
   mkdirSync(home, { recursive: true });
-  const info = { pid: process.pid, port, protocol, version: "2.1.1", home: path.resolve(home), token: "fake-token", startedAt: new Date().toISOString() };
+  const info = { pid: process.pid, port, protocol, version: currentVersion, home: path.resolve(home), token: "fake-token", startedAt: new Date().toISOString() };
   writeFileSync(path.join(home, "daemon.json"), JSON.stringify(info));
   return info;
 }
@@ -253,7 +254,7 @@ export async function fakeServer(context, home, protocol, onRequest) {
     for await (const chunk of req) body += chunk;
     if (req.url === "/api/ping") {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ ok: true, app: "decide", home: path.resolve(home), pid: process.pid, protocol, version: "2.1.1" }));
+      return res.end(JSON.stringify({ ok: true, app: "decide", home: path.resolve(home), pid: process.pid, protocol, version: currentVersion }));
     }
     onRequest(req, res, body);
   });

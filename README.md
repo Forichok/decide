@@ -54,6 +54,23 @@ From a checkout, run `node decide.mjs --demo` to open the full feature tour
 without installing the plugin. Screenshots of running pages use a local
 Chrome, Chromium, Edge or Brave if there is one.
 
+### Automatic updates
+
+**Codex Desktop** checks Git marketplaces at startup. To opt in explicitly,
+add [`auto_update = true`](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/config/src/types.rs#L1362-L1366)
+under the existing `[marketplaces.forichok]` heading in `~/.codex/config.toml`.
+If Codex was open when an update shipped, restart the app to check for it.
+
+**Claude Code** needs a one-time opt-in. Open `/plugin` → **Marketplaces** →
+**forichok** and turn on [Auto-update](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace).
+After the download, run `/reload-plugins` to use the update in your current session.
+
+The install commands above follow `master`, so a change can arrive before
+the GitHub release. If you pinned a tag, you stay on that version.
+Once the updated plugin loads, the same round link opens your saved answers.
+If a code review asks for access to full files again, ask the agent to
+reopen that review with `node decide.mjs open <round>`.
+
 ## The problem
 
 You ask the agent to build a screen. Before it starts, it posts six numbered
