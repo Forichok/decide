@@ -24,7 +24,11 @@ export const getState = () =>
       if (serverStart === null && state.startedAt !== undefined) serverStart = state.startedAt;
       return state;
     });
-export const getRound = (id) => fetch(`/api/rounds/${id}`, { cache: "no-store" }).then(json);
+export async function getRound(id) {
+  const res = await fetch(`/api/rounds/${id}`, { cache: "no-store" });
+  // A cut-off 200 response is a missed snapshot, not an empty round.
+  return res.ok ? res.json() : json(res);
+}
 
 // The server's start time, as the page's state load told it (or else the first hello): another one
 // later means the server was restarted.
@@ -99,8 +103,8 @@ export const postFlag = (id, qid, flag, extra = {}) => post(`/api/rounds/${id}/f
 export const putDraft = (id, draft) => fetch(`/api/rounds/${id}/draft`, { method: "PUT", headers: WRITE, body: JSON.stringify(draft) }).then(json);
 export const getInbox = () => fetch("/api/inbox", { cache: "no-store" }).then(json);
 
-// Stream events besides the ones listen() takes: "round", "inbox", "handover" (data parsed), and
-// "reconnect" (the stream is back after a break: whatever was missed must be fetched again).
+// "subscribe" carries the mounted round's sequence from the first hello. "reconnect" tells
+// listeners to recover after a break. Other stream events carry their parsed data.
 const handlers = new Map();
 export function onEvent(name, fn) {
   if (!handlers.has(name)) handlers.set(name, new Set());
@@ -131,8 +135,8 @@ export const pickMessage = (id, body) => post(`/api/rounds/${id}/message-pick`, 
 export const askAgent = (id, question, text) =>
   fetch(`/api/rounds/${id}/ask`, { method: "POST", headers: WRITE, body: JSON.stringify({ question, text }) }).then(json);
 
-export const getMap = (round = "", project = "") =>
-  fetch(`/api/map?${new URLSearchParams({ ...(round && { round }), ...(project && { project }) })}`, { cache: "no-store" }).then(json);
+export const getMap = (round = "", project = "", lang = "en") =>
+  fetch(`/api/map?${new URLSearchParams({ lang, ...(round && { round }), ...(project && { project }) })}`, { cache: "no-store" }).then(json);
 
 export const getJournal = (q = "", limit = 30, { mode = "", status = "", project = "" } = {}) =>
   fetch(`/api/journal?${new URLSearchParams({ limit: String(limit), q, ...(mode && { mode }), ...(status && { status }), ...(project && { project }) })}`, { cache: "no-store" }).then(json);
@@ -148,17 +152,24 @@ function tellWatching() {
   fetch("/api/watching", { method: "POST", headers: WRITE, body: JSON.stringify({ page: PAGE, watching: now }) }).catch(() => {});
 }
 
-export function listen(onState, onStatus, onDialog, onDeck) {
+export function listen(onState, onStatus, onDialog, onDeck, roundId) {
   // The stream opens with the current state; a reconnect sends it again.
-  const es = new EventSource(`/api/events?page=${PAGE}&watching=${watching() ? 1 : 0}`);
+  const params = new URLSearchParams({ page: PAGE, watching: watching() ? "1" : "0" });
+  if (roundId) params.set("round", roundId);
+  const es = new EventSource(`/api/events?${params}`);
+  let first = true;
   for (const ev of ["visibilitychange", "focus", "blur"]) (ev === "visibilitychange" ? document : window).addEventListener(ev, tellWatching);
   es.addEventListener("hello", (e) => {
-    const { startedAt } = JSON.parse(e.data);
+    const { startedAt, round } = JSON.parse(e.data);
     if (serverStart === null) serverStart = startedAt;
     // Restarted: what the user typed meanwhile goes to the new server first; the page keeps itself as it
     // is while a draft cannot be sent or a view holds unsent text, and tries again on the next hello.
     else if (serverStart !== startedAt) reloadPending = true;
     if (reloadPending) reloadWhenSafe();
+    if (first) {
+      first = false;
+      if (round) dispatch("subscribe", round);
+    }
   });
   es.addEventListener("state", (e) => { const data = JSON.parse(e.data); onState(data); dispatch("state", data); });
   es.addEventListener("dialog", (e) => onDialog(JSON.parse(e.data)));
@@ -169,7 +180,10 @@ export function listen(onState, onStatus, onDialog, onDeck) {
     told = null;
     tellWatching();
     onStatus(true);
-    if (broken) dispatch("reconnect", null);
+    if (broken) {
+      first = false;
+      dispatch("reconnect", null);
+    }
     broken = false;
   };
   es.onerror = () => {

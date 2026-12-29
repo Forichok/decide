@@ -3,6 +3,7 @@ import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { startDecide, spec } from "./helpers.mjs";
 import { openRound, opt, serverAnswer } from "./ui.mjs";
+import { normalizeSpec } from "../lib/spec.mjs";
 
 let d;
 test.beforeAll(async () => {
@@ -20,10 +21,93 @@ test("'I have 5 minutes' on the page keeps the questions that fit and lists the 
   const id = await d.open(many());
   await openRound(page, d, id);
   const before = await page.locator(".card").count();
+  const estimate = page.locator(".question-top .meta-row");
+  await expect(estimate).toContainText("≈ 11 min");
   await page.getByRole("button", { name: "I have 5 minutes" }).click({ timeout: 2000 });
   await page.locator(".card").first().waitFor();
   await expect.poll(() => page.locator(".card").count()).toBeLessThan(before);
-  await expect(page.locator("body")).toContainText("Left out to fit your 5 min");
+  await expect(estimate).toContainText("≈ 5 min of your 5");
+  const leftOut = page.locator(".left-out");
+  await expect(leftOut).toContainText("Left out to fit your 5 min");
+  await page.reload();
+  await expect(estimate).toContainText("≈ 5 min of your 5");
+  await leftOut.locator("summary").click();
+  await expect(leftOut.locator("li")).toHaveCount(8);
+  await expect(leftOut.locator("li").first()).toHaveText("Extra question 4?");
+});
+
+const textQuestions = (prefix, count, priority) => Array.from({ length: count }, (_, i) => ({
+  id: `${prefix}${i}`, title: `${prefix} question ${i + 1}?`, type: "text", priority,
+}));
+
+async function addBudgetQuestions(id, questions) {
+  const prepared = normalizeSpec({ questions }).spec.questions;
+  await d.patch(id, prepared.map(item => ({ add: { item } })), { reason: "Check the venue details" });
+}
+
+test("adding questions updates the estimate and makes the five-minute action available", async ({ page }) => {
+  const id = await d.open({ title: "Poster questions", questions: textQuestions("Original", 4, 2) });
+  await openRound(page, d, id);
+  const header = page.locator(".question-top .meta-row");
+  const fit = page.getByRole("button", { name: "I have 5 minutes" });
+  await expect(header).toContainText("≈ 3 min");
+  await expect(fit).toBeHidden();
+  await addBudgetQuestions(id, textQuestions("Added", 4, 3));
+  await expect(page.locator(".card")).toHaveCount(8);
+  await expect(header).toContainText("≈ 6 min");
+  await expect(fit).toBeVisible();
+  await page.reload();
+  await expect(header).toContainText("≈ 6 min");
+  await expect(fit).toBeVisible();
+});
+
+test("fitting patched questions respects their priorities and remembers what it left out", async ({ page }) => {
+  const id = await d.open({ title: "Poster questions", questions: textQuestions("Original", 8, 2) });
+  await openRound(page, d, id);
+  await addBudgetQuestions(id, [...textQuestions("Must", 1, 1), ...textQuestions("Extra", 3, 3)]);
+  await expect(page.locator(".card")).toHaveCount(12);
+  await page.getByRole("button", { name: "I have 5 minutes" }).click();
+  const header = page.locator(".question-top .meta-row");
+  await expect(header).toContainText("≈ 5 min of your 5");
+  await expect(page.locator(".card")).toHaveCount(6);
+  await expect(page.getByRole("heading", { name: "Must question 1?" })).toBeVisible();
+  const leftOut = page.locator(".left-out");
+  await leftOut.locator("summary").click();
+  await expect(leftOut.locator("li")).toHaveText([
+    "Original question 6?", "Original question 7?", "Original question 8?",
+    "Extra question 1?", "Extra question 2?", "Extra question 3?",
+  ]);
+  await addBudgetQuestions(id, textQuestions("New", 2, 2));
+  await expect(header).toContainText("≈ 6 min of your 5");
+  await expect(page.locator(".card")).toHaveCount(8);
+  await page.reload();
+  await expect(page.locator(".card")).toHaveCount(8);
+  await page.getByRole("button", { name: "I have 5 minutes" }).click();
+  await expect(page.locator(".card")).toHaveCount(6);
+  await leftOut.locator("summary").click();
+  await expect(leftOut.locator("li")).toHaveCount(8);
+  await expect(leftOut.locator("li").last()).toHaveText("New question 2?");
+});
+
+test("a question left out of the round cannot hide a retained required question", async ({ page }) => {
+  const id = await d.open({ title: "Poster approval", questions: [
+    { id: "permit", title: "Who signs the venue permit?", type: "text", mine: true, priority: 1 },
+    ...textQuestions("Planning", 6, 2),
+    { id: "shortcut", title: "Does this poster reuse an approved permit?", type: "text", priority: 3 },
+  ], rules: [{ when: { question: "shortcut", equals: "Reuse" }, do: [{ ghost: ["permit"] }] }] });
+  await openRound(page, d, id);
+  const permit = page.locator("#q-permit");
+  const shortcut = page.locator("#q-shortcut");
+  await shortcut.locator("textarea.answer-text").fill("Reuse");
+  expect(await serverAnswer(d, id, "shortcut")).toMatchObject({ text: "Reuse" });
+  await expect(permit).toHaveClass(/st-ghost/);
+  await page.getByRole("button", { name: "I have 5 minutes" }).click();
+  await expect(shortcut).toHaveCount(0);
+  await expect(permit).not.toHaveClass(/st-ghost/);
+  await page.reload();
+  await expect(permit.locator("textarea.answer-text")).toBeVisible();
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-warn.block")).toContainText("Who signs the venue permit?");
 });
 
 test("the 5 minutes route keeps the questions that fit and says what was left out", async () => {
@@ -33,6 +117,29 @@ test("the 5 minutes route keeps the questions that fit and says what was left ou
   expect(res.data.leftOut).toBeGreaterThan(0);
   const round = await d.round(id);
   expect(round.spec.questions.length).toBe(res.data.kept);
+  expect(round.spec.estimateMin).toBe(5);
+
+  await d.must("POST", `/api/rounds/${id}/fit`, { minutes: 2 });
+  const narrower = (await d.round(id)).spec;
+  expect(narrower.estimateMin).toBe(2);
+  expect(narrower.leftOut.slice(0, round.spec.leftOut.length)).toEqual(round.spec.leftOut);
+  expect(narrower.leftOut.map((q) => q.id).sort()).toEqual(many().questions.slice(3).map((q) => q.id).sort());
+});
+
+test("the estimate can exceed the budget when the first question needs a prerequisite", async () => {
+  const id = await d.open(spec({ questions: [
+    { id: "venue", type: "single", title: "Which venue is booked?", priority: 2,
+      options: Array.from({ length: 8 }, (_, i) => ({ id: `hall${i}`, label: `Hall ${i}` })) },
+    { id: "entry", type: "text", title: "What should the entry sign say?", priority: 1,
+      showIf: [{ q: "venue", in: ["hall0"] }] },
+    { id: "print", type: "text", title: "Who checks the print proof?", priority: 3 },
+    { id: "lights", type: "text", title: "When is the lighting check?", priority: 3 },
+  ] }));
+  await d.must("POST", `/api/rounds/${id}/fit`, { minutes: 1 });
+  const { questions, budget, estimateMin } = (await d.round(id)).spec;
+  expect(questions.map((q) => q.id)).toEqual(["venue", "entry"]);
+  expect(budget).toBe(1);
+  expect(estimateMin).toBe(2);
 });
 
 test("the page's Export button writes the file beside the answers", async ({ page }) => {

@@ -6,7 +6,7 @@ import { play } from "./motion.js";
 import { $, $$, icon } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import * as net from "./net.js";
-import { answererName, cancelRound, download, getRound, getState, listen, offline, reopen, submitRound } from "./net.js";
+import { answererName, cancelRound, download, getRound, getState, listen, offline, reopen } from "./net.js";
 import { createStore } from "./store.js";
 import { hideBar, mountRound } from "./round.js";
 import { installIssues, updateIssues } from "./issues/index.js";
@@ -164,6 +164,7 @@ function showRound(data) {
   const mount = data.spec.browse ? mountBrowse : { swipe: mountSwipe, review: mountReview, visual: mountVisual }[data.mode] || mountRound;
   app.round = mount(data, e);
   app.round.issueSeq = data.seq || 0;
+  if (app.round.setView) app.round.viewSeq = data.seq || 0;
   syncRail();
   // Fade content only on navigation. No transforms on ancestors of fixed bars.
   play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
@@ -418,7 +419,6 @@ function onState(st) {
   if (app.view === "round") {
     const current = st.rounds.find((r) => r.id === app.round.id);
     if (!current) return openRound(app.round.id, false);
-    if (current.view !== undefined) app.round.setView?.(current.view);
     if (app.round.setListening) app.round.setListening(current.listening !== false);
     else updatePresence(current.listening !== false);
     refreshTabs();
@@ -442,6 +442,22 @@ function receiveIssues(id, issues, seq) {
   r.issueSeq = seq;
   r.spec.issues = issues;
   updateIssues(issues);
+}
+
+function receiveView(id, view, seq) {
+  const round = app.round;
+  if (!round?.setView || round.id !== id || view === undefined || !(seq > round.viewSeq)) return;
+  round.viewSeq = seq;
+  round.setView(view);
+}
+
+async function refreshRound(round) {
+  try {
+    const fresh = await (round.setView ? store.refresh(round.id) : getRound(round.id));
+    if (!fresh || app.round !== round) return;
+    receiveIssues(fresh.id, fresh.spec.issues, fresh.seq);
+    receiveView(fresh.id, fresh.view, fresh.seq);
+  } catch { /* The next connection will retry. */ }
 }
 
 function onDeck(d) {
@@ -504,7 +520,7 @@ async function send(fill = "recommend", name = "") {
   try {
     // A flag or an answer still on its way lands first: the server adds the flags to the answers it sends.
     await store.flush();
-    const res = await submitRound(r.id, { ...r.payload(finalizeAnswers(r.activeSpec(), r.answers, { fill })), ...(offline ? { name } : {}) });
+    const res = await r.submit({ ...r.payload(finalizeAnswers(r.activeSpec(), r.answers, { fill })), ...(offline ? { name } : {}) });
     showDone(r.id, res.result);
   } catch (e) {
     if (e.status === 409) openRound(r.id, false);
@@ -702,19 +718,15 @@ async function boot() {
   else if (id) await openRound(id);
   else if (app.state.rounds.length) await openRound(app.state.rounds.at(-1).id);
   else if (app.view === "boot") showIdle();
-  const es = listen(onState, onStatus, onDialog, onDeck);
-  // 3.0 rounds that react: an agent patch, a restore or a keep moves the round's view (the store keeps answers only).
-  net.onEvent("reconnect", async () => {
+  const es = listen(onState, onStatus, onDialog, onDeck, app.round?.setView && app.round.id);
+  net.onEvent("subscribe", ({ id, seq }) => {
     const round = app.round;
-    if (!round) return;
-    try {
-      const fresh = await getRound(round.id);
-      if (app.round === round) receiveIssues(fresh.id, fresh.spec.issues, fresh.seq);
-    } catch { /* The next connection will retry. */ }
+    if (round?.id === id && seq > round.viewSeq) refreshRound(round);
   });
+  net.onEvent("reconnect", () => { if (app.round) refreshRound(app.round); });
   net.onEvent("round", (d) => {
     if (d?.patch?.issues) receiveIssues(d.round, d.patch.issues, d.seq);
-    if (d?.patch?.view !== undefined && app.view === "round" && app.round?.id === d.round) app.round.setView?.(d.patch.view);
+    if (d?.patch?.view !== undefined) receiveView(d.round, d.patch.view, d.seq);
     if (d?.patch?.visual && app.round?.id === d.round) app.round.setVisual?.(d.patch.visual, d.seq);
     // A code review: a comment or a read mark saved (here or in another tab).
     if (d?.patch?.review && app.view === "round" && app.round?.id === d.round) app.round.setReview?.(d.patch.review, d.seq);

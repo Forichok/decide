@@ -1116,7 +1116,8 @@ test("the reviewer gate agrees in lint and review; decisions survive a restart a
   const call = async (port, route, body, agent = false) => {
     const res = await fetch(`http://127.0.0.1:${port}/api/${route}`, {
       ...(body !== undefined ? { method: "POST", body: JSON.stringify(body) } : {}),
-      headers: agent ? asAgent(port) : asPage(port),
+      // Synchronous CLI runs can outlast the server's idle timeout before fetch notices a closed socket.
+      headers: { ...(agent ? asAgent(port) : asPage(port)), connection: "close" },
     });
     return { status: res.status, data: await res.json() };
   };

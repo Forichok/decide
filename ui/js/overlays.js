@@ -264,6 +264,7 @@ export function openReview({ spec, answers, comment, onSend, onJump, askName = n
 }
 
 export const reviewWords = () => ({
+  t,
   yesBut: (text) => t("sum.condition", text),
   none: (text) => t("quick.noneSet", text),
   later: (text) => t("sum.later", text),

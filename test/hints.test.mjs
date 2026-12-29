@@ -61,6 +61,57 @@ test("overlap: live decisions only", async (t) => {
   assert.equal(overlaps(data, [phrase(3)]).length, 0, "the superseded round is not found");
 });
 
+test("overlap: first matching question in journal order, deduplication, and slice limits", async (t) => {
+  const dir = await scratchDir(t);
+  const entries = [
+    { round: "old", questions: ["Amber anchor beacon", "Bronze compass deck"] },
+    { round: "middle", questions: ["Jasmine kernel meadow nimbus prism"] },
+    { round: "new", questions: ["Amber anchor beacon", "Amber anchor compass", "Bronze compass cabin"] },
+  ].map((entry, i) => ({
+    ...entry,
+    at: new Date(2026, 0, 1, 0, i).toISOString(),
+    title: entry.round,
+    format: 3,
+    records: entry.questions.map((title, j) => ({ id: `${entry.round}/q${j}`, title, answer: "yes" })),
+  }));
+  writeFileSync(join(dir, "journal.jsonl"), entries.map((entry) => JSON.stringify(entry)).join("\n"));
+
+  const lowOverlap = "Jasmine kernel lantern mountain oyster";
+  const texts = [
+    "Amber anchor beacon",
+    "Amber anchor compass", // Same first match in the new round, despite also matching its second question.
+    "Amber compass timber",
+    "Bronze compass deck",
+    lowOverlap,
+    { id: "q0", text: lowOverlap },
+  ];
+  const expected = [
+    [texts[0], "new", entries[2].questions[0]],
+    [texts[0], "old", entries[0].questions[0]],
+    [texts[2], "new", entries[2].questions[1]],
+    [texts[3], "new", entries[2].questions[2]],
+    [texts[3], "old", entries[0].questions[1]],
+    [lowOverlap, "middle", entries[1].questions[0]],
+  ];
+  const results = (limit) => overlaps(dir, texts, { limit }).map(({ text, entry, question }) => [text, entry.round, question]);
+
+  assert.deepEqual(results(undefined), expected.slice(0, 5));
+  for (const limit of [0, -0, 0.9, 1, 2.9, 6, 7, -0.9, -1.9, -7, Infinity, -Infinity, NaN, "2", "-2", null, true]) {
+    assert.deepEqual(results(limit), expected.slice(0, limit), `limit ${String(limit)}`);
+  }
+  let coercions = 0;
+  const objectLimit = {
+    valueOf() {
+      coercions++;
+      return 2;
+    },
+  };
+  assert.deepEqual(results(objectLimit), expected.slice(0, 2));
+  assert.equal(coercions, 1);
+  assert.throws(() => results(2n), TypeError);
+  assert.throws(() => results(Symbol()), TypeError);
+});
+
 test("overlap: 90 questions against 500 entries in under 100 ms", async (t) => {
   const dir = await scratchDir(t);
   const data = join(dir, "data");

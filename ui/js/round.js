@@ -16,7 +16,7 @@ import { credit, renderHeader } from "./header.js";
 import { renderToc, syncProgress, syncToc, trackCurrent } from "./nav.js";
 import { openLightbox, openModal, openZoom, toast } from "./overlays.js";
 import { emptyAnswer, isResolved, isVisible, progress, withLists, withRecommendation } from "./logic.js";
-import { askAgent, holdReload, keepAnswer, markSeen, restoreItem, sendWords, uploadFile } from "./net.js";
+import { askAgent, holdReload, keepAnswer, markSeen, restoreItem, sendWords, submitRound, uploadFile } from "./net.js";
 import { seenReporter, watchSeen } from "./seen.js";
 import { paintRemoved, paintState, resolve, sigOf } from "./states.js";
 
@@ -34,6 +34,7 @@ export function mountRound(data, env) {
   const { spec } = round;
   // What the agent's patches did to the items (view.items) is part of the spec the page shows, a reload included.
   mergeItems(spec, round.view);
+  spec.estimateMin = round.view?.estimateMin ?? spec.estimateMin;
   const draft = round.draft || {};
   // A round from before 3.0 keeps every answer in its draft; the server reads those into `answers` too.
   const saved = round.answers || draft.answers || {};
@@ -515,7 +516,8 @@ export function mountRound(data, env) {
     commentFilesBox,
   );
   panel = briefOf()?.length ? taskPanel(spec, briefOf()) : null;
-  main.replaceChildren(renderHeader(spec, { ...env, answers, live, listening: round.listening }), ...(panel ? [panel.el] : []), ...blocks, final, credit());
+  const header = renderHeader(spec, { ...env, answers, live, listening: round.listening });
+  main.replaceChildren(header, ...(panel ? [panel.el] : []), ...blocks, final, credit());
   paintComment();
   document.body.classList.toggle("no-toc", spec.questions.length < 4);
   renderToc(spec, env.go);
@@ -525,7 +527,8 @@ export function mountRound(data, env) {
   syncAll();
   const stopScroll = keepScroll(round.id, () => spec.questions.map((q) => card(q.id)).filter((c) => c && !c.hidden));
   // What the user has seen goes to the server in batches: an agent's patch then greys it out, never drops it.
-  const seen = watchSeen(seenReporter((ids) => markSeen(round.id, ids), { known: round.view?.seen || [] }));
+  const reporter = seenReporter((ids) => markSeen(round.id, ids), { known: round.view?.seen || [] });
+  const seen = watchSeen(reporter);
   const watchCards = () => seen.observe(spec.questions.map((q) => card(q.id)).filter((c) => c && !c.hidden));
   watchCards();
 
@@ -539,6 +542,7 @@ export function mountRound(data, env) {
     activeSpec: () => liveSpec(states()),
     comment: () => s.comment,
     payload: (final) => ({ answers: final, comment: s.comment.trim(), attachments: s.commentFiles, elapsedSec: elapsed() }),
+    submit: (payload) => reporter.settle(() => submitRound(round.id, payload)),
     find: finder.open,
     focusPendingEdit() {
       const input = $(".card:not([hidden]):not(.st-ghost) .quick-panel[data-dirty]:not([hidden]) .quick-input", main);
@@ -566,6 +570,10 @@ export function mountRound(data, env) {
     // Reactive rounds: the server's view arrives (state event or reload); Done waits for unchecked answers.
     setView(view) {
       react.view = view || null;
+      if (Number.isFinite(view?.estimateMin) && view.estimateMin !== spec.estimateMin) {
+        spec.estimateMin = view.estimateMin;
+        header.setEstimate(spec.estimateMin);
+      }
       stamp();
       paintItems();
       syncAll();

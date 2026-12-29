@@ -32,7 +32,11 @@ const where = (p) => (p.w || p.h ? `area ${p.x},${p.y} ${p.w}x${p.h}%` : `point 
 export function describe(q, r, w) {
   const own = ownPart(r, w);
   if (!r.points?.length) return own;
-  return joinParts(own, `${r.points.length} marked: ${r.points.map((p) => `${where(p)}${p.text ? ` "${p.text}"` : ""}`).join("; ")}`);
+  const marks = r.points.map((p) => {
+    const position = w.t?.(p.w || p.h ? "sum.spotArea" : "sum.spotPoint", p.x, p.y, p.w, p.h) ?? where(p);
+    return p.text ? `${position} "${p.text}"` : position;
+  }).join("; ");
+  return joinParts(own, w.t?.("sum.spotMarks", r.points.length, marks) ?? `${r.points.length} marked: ${marks}`);
 }
 
 export function sync(card, q, a) {

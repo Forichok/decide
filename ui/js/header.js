@@ -17,20 +17,22 @@ export function renderHeader(spec, env) {
   const g = spec.glossary;
   const high = spec.questions.filter((q) => q.stakes === "high").length;
   const count = progressOf(spec, env.answers || {});
+  const estimateText = (minutes) => spec.budget ? t("meta.budget", minutes, spec.budget) : t("meta.minutes", minutes);
   const meta = [
     [t("progress.count", count.answered, count.total), ".count"],
-    [spec.budget ? t("meta.budget", spec.estimateMin, spec.budget) : t("meta.minutes", spec.estimateMin)],
+    [estimateText(spec.estimateMin), ".estimate"],
     spec.sections.length && [t("meta.sections", spec.sections.length)],
     high && [t("meta.high", high), ".warn"],
   ].filter(Boolean);
-  return h(
+  const actions = env.pending && !env.offline && env.currentId && !spec.swipe ? roundActions(env.currentId, spec.estimateMin) : null;
+  const header = h(
     "header.top.question-top",
     {},
     eyebrow(env),
     roundTabs(env),
     h("h1.title", {}, spec.title),
     h("div.meta-row", {}, meta.map(([text, cls = ""]) => h(`span.chip.static${cls}`, {}, text)),
-      env.pending && !env.offline && env.currentId && !spec.swipe && roundActions(env.currentId, spec.estimateMin)),
+      actions),
     !env.offline && presenceNote(env.listening !== false),
     spec.intro && h("div.intro.rich", { html: md(spec.intro, g) }),
     spec.recap && h("div.panel.recap", {}, h("div.panel-h", { html: `${icon("spark")}${t("recap")}` }), h("div.rich", { html: md(spec.recap, g) })),
@@ -46,6 +48,12 @@ export function renderHeader(spec, env) {
     issueCards(spec),
     journalPanel(),
   );
+  const estimate = header.querySelector(".estimate");
+  header.setEstimate = (minutes) => {
+    estimate.textContent = estimateText(minutes);
+    actions?.setEstimate(minutes);
+  };
+  return header;
 }
 
 // Keep one presence line as the agent comes and goes between wait calls.

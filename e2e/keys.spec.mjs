@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { SEEN_DELAY_MS } from "../ui/js/seen.js";
 import { startDecide, spec } from "./helpers.mjs";
 import { card, openRound, opt, until } from "./ui.mjs";
 
@@ -100,16 +101,53 @@ test("leaving the round closes the review dialog: it does not stay over the next
   await expect(page.locator("#overlay")).toBeHidden();
 });
 
-test("nothing is posted to a round after it is sent: no refused request in the console", async ({ page }) => {
+const delayedSubmitTest = test.extend({ serviceWorkers: "block" });
+
+delayedSubmitTest("a pending seen batch stays local while the submit response is delayed", async ({ page }) => {
   const id = await d.open(twoSingles());
   const refused = [];
   page.on("response", (r) => r.status() >= 400 && refused.push(`${r.status()} ${new URL(r.url()).pathname}`));
+  const start = Date.UTC(2026, 0, 1);
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 10_000);
+  await page.addInitScript(() => {
+    const fetch = window.fetch;
+    window.seenResponses = [];
+    window.fetch = (...args) => {
+      const response = fetch(...args);
+      if (String(args[0]).endsWith("/seen")) window.seenResponses.push(response.then(r => r.status));
+      return response;
+    };
+  });
+  // Keep the page waiting for the submit response while the daemon already has the result.
+  await page.route("**/api/events?**", route => route.abort());
+  let release, committed;
+  const hold = new Promise(resolve => { release = resolve; });
+  const submitted = new Promise(resolve => { committed = resolve; });
+  await page.route(`**/api/rounds/${id}/submit`, async route => {
+    const response = await route.fetch();
+    committed(response.status());
+    await hold;
+    await route.fulfill({ response });
+  });
   await openRound(page, d, id);
-  // the answer scrolls the next question into view, and the round is sent before the "seen" batch goes out
-  await page.keyboard.press("1");
+  await card(page, "one").evaluate(el => new Promise(resolve => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio < 0.5) return;
+      observer.disconnect();
+      resolve();
+    }, { threshold: 0.5 });
+    observer.observe(el);
+  }));
   await page.keyboard.press("Control+Enter");
-  await page.locator("#overlay .btn.primary", { hasText: "Send to the agent" }).click();
+  await page.locator("#overlay .btn.primary", { hasText: "Send to the agent" }).press("Enter");
+  try {
+    expect(await submitted).toBe(200);
+    await page.clock.runFor(SEEN_DELAY_MS);
+    expect(await page.evaluate(() => Promise.all(window.seenResponses))).toEqual([]);
+  } finally {
+    release();
+  }
   await expect(page.locator(".done-card")).toBeVisible();
-  await page.waitForTimeout(1500);
   expect(refused).toEqual([]);
 });

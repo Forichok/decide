@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 import { startDecide, spec, swipeSpec, writeFile } from "./helpers.mjs";
+import { clickAfterLayout } from "./ui.mjs";
 
 let d;
 test.beforeAll(async () => { d = await startDecide({ name: "settings-layer" }); });
@@ -16,13 +17,13 @@ const enter = async (page, id) => {
   await settings(page).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
 };
-async function choose(control, value) {
-  await control.click();
-  await control.locator("..").locator(`[role=option][data-value="${value}"]`).click();
+async function choose(control, value, click = (element) => element.click()) {
+  await click(control);
+  await click(control.locator("..").locator(`[role=option][data-value="${value}"]`));
 }
 const scope = (page, name) => page.getByRole("group", { name: "Apply settings to" }).getByRole("button", { name, exact: true }).click();
-const save = async (form) => {
-  await form.getByRole("button", { name: "Save", exact: true }).click();
+const save = async (form, click = (button) => button.click()) => {
+  await click(form.getByRole("button", { name: "Save", exact: true }));
   await expect(form.getByRole("status")).toHaveText("Saved");
 };
 
@@ -122,32 +123,32 @@ test("roles expand to edit model, add, reorder, remove and reset to defaults", a
   const id = await d.open(spec());
   await enter(page, id);
   const form = globalReviewers(page);
-  await form.locator(".set-advanced > summary").click();
-  await form.locator("details.set-role").first().locator("summary").click();
+  await clickAfterLayout(form.locator(".set-advanced > summary"), form);
+  await clickAfterLayout(form.locator("details.set-role").first().locator("summary"));
   await form.locator("details.set-role").first().getByLabel("Model", { exact: true }).fill("my-review-model");
-  await save(form);
+  await save(form, clickAfterLayout);
   expect((await read()).settings.reviewers.value.roles[0].model).toBe("my-review-model");
   await form.getByRole("button", { name: "Add role", exact: true }).click();
   const last = form.locator("details.set-role").last();
   await last.getByLabel("Title", { exact: true }).fill("Accessibility");
   await last.getByLabel("Brief", { exact: true }).fill("Check keyboard access");
-  await last.getByRole("button", { name: "Move up", exact: true }).click();
-  await save(form);
+  await clickAfterLayout(last.getByRole("button", { name: "Move up", exact: true }));
+  await save(form, clickAfterLayout);
   expect((await read()).settings.reviewers.value.roles[2].title).toBe("Accessibility");
-  await form.locator("details.set-role").nth(2).getByRole("button", { name: "Remove role", exact: true }).click();
-  await save(form);
+  await clickAfterLayout(form.locator("details.set-role").nth(2).getByRole("button", { name: "Remove role", exact: true }));
+  await save(form, clickAfterLayout);
   expect((await read()).settings.reviewers.value.roles).toHaveLength(3);
   await form.getByRole("button", { name: "Reset roles to defaults", exact: true }).click();
-  await save(form);
+  await save(form, clickAfterLayout);
   expect((await read()).settings.reviewers.value.roles.map((r) => [r.id, r.model])).toEqual([["correctness", ""], ["safety", ""], ["tests", ""]]);
   await scope(page, "In this project");
   const project = page.locator('[data-setting="reviewers"][data-scope="project"]');
-  await choose(project.getByLabel("Use settings from"), "own");
-  await choose(project.getByLabel("When to review"), "request");
-  await save(project);
+  await choose(project.getByLabel("Use settings from"), "own", clickAfterLayout);
+  await choose(project.getByLabel("When to review"), "request", clickAfterLayout);
+  await save(project, clickAfterLayout);
   expect((await read()).settings.reviewers.from).toBe("project");
-  await choose(project.getByLabel("Use settings from"), "inherit");
-  await save(project);
+  await choose(project.getByLabel("Use settings from"), "inherit", clickAfterLayout);
+  await save(project, clickAfterLayout);
   expect((await read()).settings.reviewers.from).toBe("global");
 });
 

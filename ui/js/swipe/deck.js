@@ -211,8 +211,27 @@ export function createDeck(s) {
   function focus(selector) {
     const front = $(".sw-card.front", stack);
     if (!front) return;
-    if (selector === ".sw-card.front") front.focus({ preventScroll: true });
-    else $(selector, front)?.focus();
+    if (selector === ".sw-card.front") {
+      front.focus({ preventScroll: true });
+      return;
+    }
+    const control = $(selector, front);
+    if (!control) return;
+    control.focus();
+    if (selector !== ".sw-own-input") return;
+    const box = control.closest(".sw-own-box");
+    const body = $(".sw-card-body", front);
+    const reveal = () => {
+      const target = box.offsetHeight <= body.clientHeight ? box : control;
+      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    };
+    reveal();
+    // This opening rebuilds the card. Its pictures can move the composer as they load.
+    for (const image of body.querySelectorAll("img")) {
+      if (!image.complete) image.addEventListener("load", () => {
+        if (document.activeElement === control) reveal();
+      }, { once: true });
+    }
   }
   function shown() {
     const front = $(".sw-card.front", stack);

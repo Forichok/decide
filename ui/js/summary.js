@@ -1,7 +1,7 @@
 // summary.js — the Done screen's readable summary of a questions round, as plain data: for each answered
 // question its title, the answer in words, the user's note and what was attached. No DOM and no page
 // strings here: `w` carries the words (the page passes its own translation), so Node tests load it.
-//   w: explain, skip, delegate, autoSkip, autoDelegate, against(recs), own(text),
+//   w: optional translator t(key, ...args), explain, skip, delegate, autoSkip, autoDelegate, against(recs), own(text),
 //      later(revisit), none, condition(text)
 
 import { describe } from "./logic.js";

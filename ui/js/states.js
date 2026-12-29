@@ -96,9 +96,10 @@ export function paintState(card, q, st, ctx, h, t) {
   }
   const parts = [];
   if (ghost) {
+    const reason = st.ghosts.get(q.id);
     parts.push(
       h("span.state-badge.ghost", {}, t("state.ghost")),
-      h("span.state-reason", {}, st.ghosts.get(q.id) ? t("state.notRelevant", st.ghosts.get(q.id)) : t("state.notRelevantBare")),
+      reason && h("span.state-reason", {}, reason),
       h("button.chip.ghost.state-act", { type: "button", dataset: { act: "restore" }, onclick: () => ctx.restore(q.id) }, t("state.restore")),
     );
   } else {

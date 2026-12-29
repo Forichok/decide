@@ -60,7 +60,7 @@ export async function startDecide({ name = "run" } = {}) {
     await sleep(100);
     try {
       info = JSON.parse(readFileSync(path.join(dh, "daemon.json"), "utf8"));
-      const r = await fetch(`http://127.0.0.1:${info.port}/api/ping`);
+      const r = await fetch(`http://127.0.0.1:${info.port}/api/ping`, { headers: { connection: "close" } });
       if (!(await r.json()).ok) info = null;
     } catch {
       info = null;
@@ -71,7 +71,9 @@ export async function startDecide({ name = "run" } = {}) {
     throw new Error(`decide server did not start (${log.join(", ")})`);
   }
   const origin = `http://127.0.0.1:${info.port}`;
-  const headers = { "content-type": "application/json", "x-decide-token": info.token, origin };
+  // Synchronous fixture setup (e.g. Git commits) can outlast an idle connection.
+  // Only the Node driver uses these headers. The browser manages its own sockets.
+  const headers = { "content-type": "application/json", "x-decide-token": info.token, origin, connection: "close" };
 
   async function call(method, route, body) {
     const r = await fetch(origin + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
