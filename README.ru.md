@@ -6,10 +6,12 @@
 
 [Попробовать демо](https://forichok.github.io/decide/ru/#demo) · [Установка](#установка) · [Когда пригодится](#когда-пригодится) · [English](README.md)
 
+<p>
 <a href="https://forichok.github.io/decide/reels/start.html?lang=ru"><picture>
   <source media="(prefers-reduced-motion: no-preference)" type="image/webp" srcset="https://forichok.github.io/decide/media/decide-ru.webp">
   <img src="https://forichok.github.io/decide/media/decide-ru.jpg" width="1200" height="630" alt="Один свайп возвращает выбранное меню в чат с Codex. Посмотреть демо decide за 24 секунды.">
 </picture></a>
+</p>
 
 [Пройти пример с пиццерией](https://forichok.github.io/decide/reels/start.html?lang=ru&demo=1) · Выберите макет меню, поменяйте цвет кнопки и отметьте лишние 200 ₽ в чеке. Скачайте сайт со своими настройками. Демо работает без установки и запросов к модели.
 
