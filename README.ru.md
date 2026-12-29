@@ -6,10 +6,14 @@
 
 [Попробовать демо](https://forichok.github.io/decide/ru/#demo) · [Установка](#установка) · [Когда пригодится](#когда-пригодится) · [English](README.md)
 
-[![Три свайпа, чтобы настроить таймер](https://forichok.github.io/decide/media/preview-ru.png)](https://forichok.github.io/decide/ru/#demo)
+<p>
+<a href="https://forichok.github.io/decide/reels/start.html?lang=ru"><picture>
+  <source media="(prefers-reduced-motion: no-preference)" type="image/webp" srcset="https://forichok.github.io/decide/media/decide-ru.webp">
+  <img src="https://forichok.github.io/decide/media/decide-ru.jpg" width="1200" alt="Один свайп возвращает выбранное меню в чат с Codex. Посмотреть демо decide за 24 секунды.">
+</picture></a>
+</p>
 
-Соберите рабочий таймер за три свайпа. Демо открывается без установки
-и не расходует лимиты модели. [Посмотреть готовый пример](https://forichok.github.io/decide/ru/#timer=midnight-ring-25)
+[Пройти пример с пиццерией](https://forichok.github.io/decide/reels/start.html?lang=ru&demo=1) · Выберите макет меню, поменяйте цвет кнопки и отметьте лишние 200 ₽ в чеке. Скачайте сайт со своими настройками. Демо работает без установки и запросов к модели.
 
 ## Установка
 
