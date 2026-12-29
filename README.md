@@ -1,70 +1,54 @@
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-  <img src="docs/logo-light.svg" alt="" width="72">
-</picture>
-
 # decide
 
-**Your agent asks on a page. You answer in clicks.**
+A local MCP plugin for **Claude Code** and **OpenAI Codex**. Swipe through
+your agent’s questions, compare live mockups and send your choices back
+in one brief.
 
-A plugin for Claude Code and OpenAI Codex: a skill plus a local MCP server.
-When the agent needs you to choose, you get a page with the questions, the
-options, the agent's pick with its reason, and pictures of what you're choosing
-between. For a longer interview, `/decide:swipe` deals a deck of two-answer
-cards you clear with the arrow keys. No more walls of numbered questions in chat.
+[Try the demo](https://forichok.github.io/decide/#demo) · [Install](#install) · [Screens](#screens) · [Commands](#commands) · [Changelog](CHANGELOG.md) · [Русский](README.ru.md)
 
-[![test](https://github.com/Forichok/decide/actions/workflows/test.yml/badge.svg)](https://github.com/Forichok/decide/actions/workflows/test.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-D97757)
-![Codex plugin](https://img.shields.io/badge/Codex-plugin-111111)
-![dependencies: 0](https://img.shields.io/badge/dependencies-0-2ea44f)
+[![Try three swipes to set up a focus timer](https://forichok.github.io/decide/media/preview.png)](https://forichok.github.io/decide/#demo)
 
-[What's new](#whats-new-in-30) · [Install](#install) · [When to use it](#when-to-use-it) · [Screens](#screens) · [Swipe interview](#swipe-interview) · [How it works](#how-it-works) · [FAQ](#faq)
+Build a working focus timer in three swipes. The demo runs in your browser
+without an install or an AI account. [Open a sample timer](https://forichok.github.io/decide/#timer=midnight-ring-25)
 
-</div>
+## Install
 
-https://github.com/user-attachments/assets/00b0ef15-06af-41a0-9ac2-9587f890b694
+Requires Node.js 20 or newer.
 
-## What's new in 3.0
+### In the Claude Code chat
 
-3.0 is a new core and a new page. If you used 2.x, read
-[docs/migrating-to-3.md](docs/migrating-to-3.md).
+```text
+/plugin install decide --marketplace Forichok/decide
+```
 
-- **Rounds that react.** A spec can carry `rules`: when an answer matches, a
-  question becomes a ghost or loses an option, at once and with a reason. Undo
-  the answer and the effect goes. The agent can do the same with the new
-  `patch` tool, and a reply to your question can change the current card and
-  the ones after it. The page lists what changed. It never moves your focus.
-- **Live rounds.** With `live: true` the agent hears answers in batches while
-  you work, and can patch what is ahead. Without it, only the rules react.
-- **Knobs.** A `tune` question shows a live mockup and a panel of controls:
-  range, toggle, select, color, text, image. You tune the thing and the agent
-  gets the values. Presets, saved variants, phone and desktop side by side,
-  and numbers that drive a table.
-- **New forms.** `buckets` sorts items into named groups. `tradeoff` is a
-  slider between two poles. `spot` marks points on a screenshot. `versus`
-  compares 4 to 8 variants in pairs until one wins.
-- **Evidence labels.** A pro, con or metric can say `measured`, `estimate` or
-  `guess`, with a source.
-- **Ready answers.** Open "More actions" under a choice to find "Yes, but...",
-  "None, suggest others" and "Later". The agent gets the condition, a request for new
-  options, or a deferred decision.
-- **A task panel** in both modes: what the task is, what is decided, what is open.
-- **A journal map.** The journal shows dates across projects, and a map of
-  which decision depends on which and what replaced what.
-- **How much to ask.** Three levels (everything, only the irreversible, only
-  what you marked as yours) and rules from answers: "don't ask again" and
-  "always ask me".
-- **Page buttons.** Export this round, save it as an ADR, or "I have 5
-  minutes". They run without the agent.
-- **One page, installable.** An inbox of open rounds from every project at one
-  address, `127.0.0.1:47474`. It can be installed as an app.
-- **Answers survive a crash.** Every round is an event log on disk. Kill the
-  server at any moment and the next command brings everything back.
-- **A new look.** Calmer glass, one accent color, key hints, segmented
-  progress, a real card stack and thumb-sized buttons on a phone.
+On Claude Code versions before 2.1.275, use these two commands.
+
+```text
+/plugin marketplace add Forichok/decide
+/plugin install decide@forichok
+```
+
+### In your terminal for Codex
+
+```bash
+codex plugin marketplace add Forichok/decide
+codex plugin add decide@forichok
+```
+
+### Your first round
+
+Start a new agent session and paste this prompt into the chat.
+
+```text
+Use decide in Swipe mode to ask me three questions about a focus timer. Show two options per question and wait for my brief before writing code.
+```
+
+Choose with the arrow keys or swipe the cards. Check the brief before
+sending it to your agent.
+
+From a checkout, run `node decide.mjs --demo` to open the full feature tour
+without installing the plugin. Screenshots of running pages use a local
+Chrome, Chromium, Edge or Brave if there is one.
 
 ## The problem
 
@@ -159,6 +143,8 @@ recipients' access before sharing it.
 4. Press `/` or click the progress counter to find a question, note or reply.
    Filter by open questions, important decisions or conversations.
 5. Press **Done** to check your answers before sending them.
+
+https://github.com/user-attachments/assets/00b0ef15-06af-41a0-9ac2-9587f890b694
 
 ## Code review
 
@@ -466,83 +452,6 @@ To keep a decision in the repository, ask for an ADR. The agent writes
 `docs/decisions/NNNN-title.md` with context, options, the decision and its
 consequences. Superseding the decision later updates its status there too.
 
-## What changed in 2.2
-
-2.2 replaces the engine under the page. The page itself looks as it did in 2.1.
-
-- **Answers survive a crash.** A round is a log on disk, in
-  `~/.decide/projects/<project>/rounds/<id>/`. If the server dies, the next
-  command starts a new one, and a reload brings back every answer, note and
-  question to the agent.
-- **One server for every project.** It listens on 127.0.0.1:47474. Several
-  sessions that start at the same moment share it.
-- **Answers reach the agent once.** The agent confirms what it took. Answers
-  no session collected are announced to the next session in that project.
-- **Worktrees of one repository are one project.** They share rounds and the
-  decision journal; history from 2.1's per-worktree folders is still read.
-- **Specs are checked.** A spec the agent sends must use known fields: an
-  unknown one is an error that names the nearest valid field. A spec read back
-  from an export or an ADR only gets warnings. 2.x specs and answers still work.
-- **Two new tools:** `lint` checks a spec without opening a page, and `stop`
-  stops the server.
-- **Diagrams** are drawn by a copy of Mermaid 11.17.2 that ships with the
-  plugin, in a sandboxed frame. Nothing is loaded from a CDN.
-- **Export** writes only inside the project unless you pass `--outside`
-  (`outside: true` from the agent).
-
-Sessions started before the update keep their 2.1 server until they end, and
-new sessions use the 2.2 one. Both can run at the same time.
-
-## Smaller things in 2.1
-
-- **A time budget.** A spec can say the user has five minutes. The page asks
-  what fits, by priority, and lists the questions it left out, so the agent
-  knows what it still has to decide.
-- **Questions only you answer.** Such a question never gets the agent's
-  recommendation filled in and has no "Agent decides" button. Done waits
-  until it has an answer.
-- **Hesitation.** In a swipe interview, a card you looked at for a long time
-  or answered twice reaches the agent marked "not sure or hesitated".
-- **Mockup widths and pins.** A mockup switches between 375, 768 and 1440 px.
-  Two HTML mockups compare live under one divider. You can pin notes to
-  points on a mockup; the pins go into your answer.
-- **Inline HTML.** A question, option or card can carry a small HTML snippet
-  instead of a file.
-- **Simulator screenshots.** The agent can capture the booted iOS simulator
-  or a running Android emulator and put the screen into a round.
-- **A system notification** when the agent replies or adds cards while the
-  page isn't in front of you.
-
-## Install
-
-You need Node.js 20 or newer. Screenshots of running pages use a local
-Chrome, Chromium, Edge or Brave if there is one.
-
-Claude Code:
-
-```
-/plugin install decide --marketplace Forichok/decide
-```
-
-Claude Code older than 2.1.275 needs two steps:
-
-```
-/plugin marketplace add Forichok/decide
-/plugin install decide@forichok
-```
-
-Codex:
-
-```bash
-codex plugin marketplace add Forichok/decide
-codex plugin add decide@forichok
-```
-
-Start a new agent session afterwards.
-
-To look around without installing anything, clone the repo and run
-`node decide.mjs --demo`.
-
 ## Commands
 
 In Claude Code the command is `/decide`; in Codex it's `$decide`. If another
@@ -645,7 +554,95 @@ and needs many quick two-answer questions before anyone writes code.
 Anything that can run a shell command can use the CLI:
 `node decide.mjs --help`.
 
+## What's new in 3.0
+
+3.0 is a new core and a new page. If you used 2.x, read
+[docs/migrating-to-3.md](docs/migrating-to-3.md).
+
+- **Rounds that react.** A spec can carry `rules`: when an answer matches, a
+  question becomes a ghost or loses an option, at once and with a reason. Undo
+  the answer and the effect goes. The agent can do the same with the new
+  `patch` tool, and a reply to your question can change the current card and
+  the ones after it. The page lists what changed. It never moves your focus.
+- **Live rounds.** With `live: true` the agent hears answers in batches while
+  you work, and can patch what is ahead. Without it, only the rules react.
+- **Knobs.** A `tune` question shows a live mockup and a panel of controls:
+  range, toggle, select, color, text, image. You tune the thing and the agent
+  gets the values. Presets, saved variants, phone and desktop side by side,
+  and numbers that drive a table.
+- **New forms.** `buckets` sorts items into named groups. `tradeoff` is a
+  slider between two poles. `spot` marks points on a screenshot. `versus`
+  compares 4 to 8 variants in pairs until one wins.
+- **Evidence labels.** A pro, con or metric can say `measured`, `estimate` or
+  `guess`, with a source.
+- **Ready answers.** Open "More actions" under a choice to find "Yes, but...",
+  "None, suggest others" and "Later". The agent gets the condition, a request for new
+  options, or a deferred decision.
+- **A task panel** in both modes: what the task is, what is decided, what is open.
+- **A journal map.** The journal shows dates across projects, and a map of
+  which decision depends on which and what replaced what.
+- **How much to ask.** Three levels (everything, only the irreversible, only
+  what you marked as yours) and rules from answers: "don't ask again" and
+  "always ask me".
+- **Page buttons.** Export this round, save it as an ADR, or "I have 5
+  minutes". They run without the agent.
+- **One page, installable.** An inbox of open rounds from every project at one
+  address, `127.0.0.1:47474`. It can be installed as an app.
+- **Answers survive a crash.** Every round is an event log on disk. Kill the
+  server at any moment and the next command brings everything back.
+- **A new look.** Calmer glass, one accent color, key hints, segmented
+  progress, a real card stack and thumb-sized buttons on a phone.
+
+## What changed in 2.2
+
+2.2 replaces the engine under the page. The page itself looks as it did in 2.1.
+
+- **Answers survive a crash.** A round is a log on disk, in
+  `~/.decide/projects/<project>/rounds/<id>/`. If the server dies, the next
+  command starts a new one, and a reload brings back every answer, note and
+  question to the agent.
+- **One server for every project.** It listens on 127.0.0.1:47474. Several
+  sessions that start at the same moment share it.
+- **Answers reach the agent once.** The agent confirms what it took. Answers
+  no session collected are announced to the next session in that project.
+- **Worktrees of one repository are one project.** They share rounds and the
+  decision journal; history from 2.1's per-worktree folders is still read.
+- **Specs are checked.** A spec the agent sends must use known fields: an
+  unknown one is an error that names the nearest valid field. A spec read back
+  from an export or an ADR only gets warnings. 2.x specs and answers still work.
+- **Two new tools:** `lint` checks a spec without opening a page, and `stop`
+  stops the server.
+- **Diagrams** are drawn by a copy of Mermaid 11.17.2 that ships with the
+  plugin, in a sandboxed frame. Nothing is loaded from a CDN.
+- **Export** writes only inside the project unless you pass `--outside`
+  (`outside: true` from the agent).
+
+Sessions started before the update keep their 2.1 server until they end, and
+new sessions use the 2.2 one. Both can run at the same time.
+
+## Smaller things in 2.1
+
+- **A time budget.** A spec can say the user has five minutes. The page asks
+  what fits, by priority, and lists the questions it left out, so the agent
+  knows what it still has to decide.
+- **Questions only you answer.** Such a question never gets the agent's
+  recommendation filled in and has no "Agent decides" button. Done waits
+  until it has an answer.
+- **Hesitation.** In a swipe interview, a card you looked at for a long time
+  or answered twice reaches the agent marked "not sure or hesitated".
+- **Mockup widths and pins.** A mockup switches between 375, 768 and 1440 px.
+  Two HTML mockups compare live under one divider. You can pin notes to
+  points on a mockup; the pins go into your answer.
+- **Inline HTML.** A question, option or card can carry a small HTML snippet
+  instead of a file.
+- **Simulator screenshots.** The agent can capture the booted iOS simulator
+  or a running Android emulator and put the screen into a round.
+- **A system notification** when the agent replies or adds cards while the
+  page isn't in front of you.
+
 ## Development
+
+[![Tests](https://github.com/Forichok/decide/actions/workflows/test.yml/badge.svg)](https://github.com/Forichok/decide/actions/workflows/test.yml)
 
 ```bash
 node --test
@@ -653,8 +650,6 @@ node --test
 
 The tests start real servers in temp directories and never touch your
 `~/.decide`. CI runs them on Linux, macOS and Windows.
-
-If decide saved you a round of "1b, 2 yes", a ⭐ helps other people find it.
 
 ## License
 
