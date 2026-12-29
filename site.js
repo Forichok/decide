@@ -155,7 +155,8 @@
   share.replaceChildren(icon('share'),shareLabel);
   copyBrief.onclick = () => copy(makeBrief(),copyBrief,m('Brief copied. Paste it into your agent chat.','Бриф скопирован. Вставьте его в чат агента.'));
   share.onclick = () => {
-    const url = new URL(location.href);
+    const url = new URL(location.protocol === 'file:' ? 'https://forichok.github.io/decide/' + (ru ? 'ru/' : '') : location.href);
+    url.pathname = url.pathname.replace(/index\.html$/, '');
     url.search = '';
     url.hash = resultHash();
     copy(url.href,share,m('Timer link copied','Ссылка на таймер скопирована'));

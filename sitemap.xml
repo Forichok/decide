@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<urlset xmlns:video="http://www.google.com/schemas/sitemap-video/1.1" xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://forichok.github.io/decide/</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://forichok.github.io/decide/"/>
@@ -11,5 +11,26 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://forichok.github.io/decide/"/>
     <xhtml:link rel="alternate" hreflang="ru" href="https://forichok.github.io/decide/ru/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://forichok.github.io/decide/"/>
+  </url>
+  <url><loc>https://forichok.github.io/decide/play/</loc></url>
+  <url>
+    <loc>https://forichok.github.io/decide/reels/start.html</loc>
+    <video:video>
+      <video:thumbnail_loc>https://forichok.github.io/decide/reels/start.jpg</video:thumbnail_loc>
+      <video:title>The decide plugin for Codex and Claude Code in 24 seconds</video:title>
+      <video:description>Choose a menu, try a button color and flag a delivery fee on a pickup order. Try the demo and save a working menu.</video:description>
+      <video:content_loc>https://forichok.github.io/decide/reels/storywide-en.mp4</video:content_loc>
+      <video:duration>24</video:duration>
+    </video:video>
+  </url>
+  <url>
+    <loc>https://forichok.github.io/decide/reels/</loc>
+    <video:video>
+      <video:thumbnail_loc>https://forichok.github.io/decide/reels/share.jpg</video:thumbnail_loc>
+      <video:title>Five ways to use decide with a coding agent</video:title>
+      <video:description>See how a single answer clears two questions about delivery. Try four more short demos covering swipe, live previews, video annotations and code review.</video:description>
+      <video:content_loc>https://forichok.github.io/decide/reels/phone-en.mp4</video:content_loc>
+      <video:duration>25</video:duration>
+    </video:video>
   </url>
 </urlset>
