@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.5.2](https://github.com/Forichok/decide/releases/tag/v3.5.2) · 2026-12-29
+
+- When you accept recommendations, the agent now receives the same answers you see on the confirmation screen. For example, “Pickup only” excludes the delivery area and fee. If you’ve already set a delivery fee, decide keeps it and lets the agent choose between pickup and delivery.
+- If an edit in another tab changes what you’re about to send, decide shows the updated answers for you to confirm again.
+- On a phone, you can reach the controls for writing your own answer on an illustrated Swipe card. In an exported HTML file, choosing a color preset updates the preview.
+
+[Changes since 3.5.1](https://github.com/Forichok/decide/compare/v3.5.1...v3.5.2)
+
 ## [3.5.1](https://github.com/Forichok/decide/releases/tag/v3.5.1) · 2026-12-26
 
 - Fixed a bug that cleared your selection when you answered a question the agent added after the round began. The answer now survives a reload and appears in the agent’s summary and your decision journal.
