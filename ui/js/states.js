@@ -12,14 +12,14 @@ const reasonOf = (r) => (typeof r === "string" ? r : r && typeof r === "object" 
 export const sigOf = (a) => JSON.stringify(a ?? null);
 
 // resolve(spec, answers, view, local) → {
-//   ghosts: Map<id, reason>, removed: Map<qid, Set<optionId>>,
+//   ghosts: Map<id, reason>, removed: Map<qid, Set<optionId>>, forced: Map<id, "shown">,
 //   items: Map<id, {state, reason, was}>   (changed / new only; ghosts are in `ghosts`)
 //   stale: Map<qid, reason>                (answers still to check, kept ones left out)
 // }
-// view: the server's { items, stale, staleReasons, ghosts } or null.
+// view: the server's { items, stale, staleReasons, ghosts, restored } or null.
 // local: { restored: Set<id>, kept: Map<qid, sig>, viewSig: Map<qid, sig> }
 export function resolve(spec, answers = {}, view = null, local = {}) {
-  const restored = local.restored ?? new Set();
+  const restored = new Set([...(local.restored ?? []), ...list(view?.restored)]);
   const kept = local.kept ?? new Map();
   const viewSig = local.viewSig ?? new Map();
   const serverGhosts = new Map();
@@ -54,7 +54,7 @@ export function resolve(spec, answers = {}, view = null, local = {}) {
     if (kept.get(qid) === sigOf(answers[qid])) continue;
     stale.set(qid, why);
   }
-  return { ghosts, removed: ev.removed, items, stale };
+  return { ghosts, removed: ev.removed, items, stale, forced };
 }
 
 // Items that count for progress and the final answers: everything but ghosts.

@@ -23,11 +23,11 @@ export function renderToc(spec, go) {
   toc.replaceChildren(h("div.toc-inner", {}, h("div.toc-label", {}, t("toc.label")), groups));
 }
 
-export function syncToc(spec, answers, current) {
+export function syncToc(spec, answers, current, forced) {
   for (const q of spec.questions) {
     const li = $(`#toc li[data-qid="${CSS.escape(q.id)}"]`);
     if (!li) continue;
-    li.hidden = !isVisible(q, answers) || document.getElementById(`q-${q.id}`)?.classList.contains("st-ghost");
+    li.hidden = !isVisible(q, answers, forced) || document.getElementById(`q-${q.id}`)?.classList.contains("st-ghost");
     li.classList.toggle("done", isAnswered(q, answers[q.id]) || Boolean(answers[q.id]?.flag));
     li.classList.toggle("flagged", Boolean(answers[q.id]?.flag));
     li.classList.toggle("current", q.id === current);
@@ -36,9 +36,9 @@ export function syncToc(spec, answers, current) {
 
 // Segmented progress: one segment per visible question, coloured by state. No legend.
 // Also keeps the count in the header chip, on each card and in the footer in step.
-export function syncProgress(spec, answers, current, go) {
-  const { answered, total } = progressOf(spec, answers);
-  const segs = segmentsOf(spec, answers, current);
+export function syncProgress(spec, answers, current, go, forced) {
+  const { answered, total } = progressOf(spec, answers, forced);
+  const segs = segmentsOf(spec, answers, current, forced);
   const box = $("#bar .bar-segs");
   if (box) {
     const same = box.children.length === segs.length && segs.every((g, i) => box.children[i].dataset.qid === g.id);

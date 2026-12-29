@@ -23,8 +23,8 @@ import { showStopped } from "./stopped.js";
 import { renderJournal } from "./journal.js";
 import { renderSettings } from "./settings.js";
 import { bindKeys } from "./nav.js";
-import { closeOverlays, confirmCancel, openHelp, openReview, toast } from "./overlays.js";
-import { finalizeAnswers, isResolved, recommendedIds } from "./logic.js";
+import { closeOverlays, confirmCancel, openHelp, openReview, reviewKey, toast } from "./overlays.js";
+import { isResolved, recommendedIds } from "./logic.js";
 import { typeOf } from "./types/index.js";
 import { badgeCount, registerShell, setBadge, wrongPort } from "./pwa.js";
 
@@ -509,18 +509,26 @@ function review() {
   }
   const open = $("#overlay:not([inert]) .review .btn.primary");
   if (open) return open.click();
-  const r = app.round;
-  openReview({ spec: r.activeSpec(), answers: r.answers, comment: r.comment().trim(), onSend: send, onJump: go, askName: offline ? { value: answererName() } : null });
+  showAnswerReview(app.round);
 }
 
-async function send(fill = "recommend", name = "") {
+function showAnswerReview(r, name) {
+  openReview({ plan: r.plan, comment: r.comment().trim(), onSend: send, onJump: go, askName: offline ? { value: name ?? answererName() } : null });
+}
+
+async function send(fill, name, reviewed) {
   const r = app.round;
   if (!r || app.sending) return;
   app.sending = true;
   try {
     // A flag or an answer still on its way lands first: the server adds the flags to the answers it sends.
     await store.flush();
-    const res = await r.submit({ ...r.payload(finalizeAnswers(r.activeSpec(), r.answers, { fill })), ...(offline ? { name } : {}) });
+    if (r !== app.round) return;
+    if (r.toCheck().length) return r.openCheck();
+    const latest = r.plan(fill);
+    // Another tab or a patch can change the branch while the dialog is open.
+    if (latest.open.some(q => q.mine && !q.optional) || reviewKey(latest, r.comment().trim()) !== reviewed) return showAnswerReview(r, name);
+    const res = await r.submit({ ...r.payload(latest.answers), ...(offline ? { name } : {}) });
     showDone(r.id, res.result);
   } catch (e) {
     if (e.status === 409) openRound(r.id, false);

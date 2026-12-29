@@ -31,10 +31,10 @@ export function questionFinder({ spec, ctx, states, go }) {
     }
     function paint() {
       const st = states();
-      const final = finalizeAnswers(spec, ctx.answers);
+      const final = finalizeAnswers(spec, ctx.answers, { forced: st.forced });
       const query = input.value.trim().toLowerCase();
       const activeId = document.activeElement?.dataset.jump;
-      const rows = visibleQuestions(spec, ctx.answers).filter(q => !st.ghosts.has(q.id)).map((q, i) => {
+      const rows = visibleQuestions(spec, ctx.answers, st.forced).filter(q => !st.ghosts.has(q.id)).map((q, i) => {
         const a = ctx.answers[q.id];
         const messages = ctx.dialog.filter(d => d.qid === q.id);
         const important = q.stakes === "high" || q.reversible === false || q.mine;

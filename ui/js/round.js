@@ -15,7 +15,7 @@ import { noteArea, paintFiles } from "./extras.js";
 import { credit, renderHeader } from "./header.js";
 import { renderToc, syncProgress, syncToc, trackCurrent } from "./nav.js";
 import { openLightbox, openModal, openZoom, toast } from "./overlays.js";
-import { emptyAnswer, isResolved, isVisible, progress, withLists, withRecommendation } from "./logic.js";
+import { emptyAnswer, isResolved, isVisible, planAnswers, progress, withLists, withRecommendation } from "./logic.js";
 import { askAgent, holdReload, keepAnswer, markSeen, restoreItem, sendWords, submitRound, uploadFile } from "./net.js";
 import { seenReporter, watchSeen } from "./seen.js";
 import { paintRemoved, paintState, resolve, sigOf } from "./states.js";
@@ -99,7 +99,7 @@ export function mountRound(data, env) {
     question: qid => qById.get(qid),
     available(q) {
       const st = states();
-      if (qById.get(q.id) !== q || st.ghosts.has(q.id) || !isVisible(q, answers)) return [];
+      if (qById.get(q.id) !== q || st.ghosts.has(q.id) || !isVisible(q, answers, st.forced)) return [];
       return q.options.filter(o => !st.removed.get(q.id)?.has(o.id));
     },
     ui: s.ui,
@@ -418,8 +418,9 @@ export function mountRound(data, env) {
   const liveSpec = (st) => ({ ...spec, questions: spec.questions.filter((q) => !st.ghosts.has(q.id)) });
   function syncChrome() {
     const st = states();
-    panel?.paint(spec.questions.filter((q) => !st.ghosts.has(q.id) && isVisible(q, answers) && !isResolved(q, answers[q.id])).map((q) => q.title));
-    const p = progress(liveSpec(st), answers);
+    panel?.paint(spec.questions.filter((q) => !st.ghosts.has(q.id) && isVisible(q, answers, st.forced) && !isResolved(q, answers[q.id])).map((q) => q.title));
+    const active = liveSpec(st);
+    const p = progress(active, answers, st.forced);
     if (!panel && briefOf()?.length) {
       panel = taskPanel(spec, briefOf());
       $("#main").children[0]?.after(panel.el);
@@ -429,9 +430,9 @@ export function mountRound(data, env) {
     finder.sync();
     ctx.syncPair?.();
     const left = p.total - p.resolved;
-    syncToc(spec, answers, tracker?.get());
+    syncToc(spec, answers, tracker?.get(), st.forced);
     const bar = $("#bar");
-    syncProgress(liveSpec(st), answers, tracker?.get(), env.go);
+    syncProgress(active, answers, tracker?.get(), env.go, st.forced);
     bar.classList.toggle("complete", left === 0);
     document.title = `${left ? `(${left}) ` : "✓ "}${spec.title} — decide`;
   }
@@ -476,7 +477,11 @@ export function mountRound(data, env) {
     );
   }
 
-  const onCurrent = () => (syncToc(spec, answers, tracker?.get()), syncProgress(liveSpec(states()), answers, tracker?.get(), env.go));
+  const onCurrent = () => {
+    const st = states();
+    syncToc(spec, answers, tracker?.get(), st.forced);
+    syncProgress(liveSpec(st), answers, tracker?.get(), env.go, st.forced);
+  };
 
   // ---- render
   const main = $("#main");
@@ -539,7 +544,10 @@ export function mountRound(data, env) {
     ctx,
     card,
     question: ctx.question,
-    activeSpec: () => liveSpec(states()),
+    plan(fill) {
+      const st = states();
+      return planAnswers(liveSpec(st), answers, { fill, forced: st.forced });
+    },
     comment: () => s.comment,
     payload: (final) => ({ answers: final, comment: s.comment.trim(), attachments: s.commentFiles, elapsedSec: elapsed() }),
     submit: (payload) => reporter.settle(() => submitRound(round.id, payload)),

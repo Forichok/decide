@@ -3,6 +3,7 @@
 // down to what the agent reads. The digest is always in English: it is for
 // the agent, whatever language the page and the questions are in.
 
+import { evaluate, hasAnswer } from "./rules.js";
 import { answerIssues } from "./issues/model.js";
 import { recommendedIds } from "./types/shared.js";
 import { typeOf } from "./types/index.js";
@@ -25,7 +26,8 @@ export function emptyAnswer(q) {
   return { selected: [], other: "", note: "", attachments: [], pins: [], order: [], value: null, text: "", flag: null, touched: false, ...typeOf(q).emptyAnswer(q) };
 }
 
-export function isVisible(q, answers) {
+export function isVisible(q, answers, forced) {
+  if (forced?.get(q.id) === "shown") return true;
   return q.showIf.every((c) => {
     const sel = answers[c.q]?.selected || [];
     if (c.in.length && !c.in.some((id) => sel.includes(id))) return false;
@@ -45,12 +47,12 @@ export function isResolved(q, a) {
 // Visible required questions marked mine that still have no answer: Done waits for them.
 export const missingMine = (spec, answers) => visibleQuestions(spec, answers).filter((q) => q.mine && !q.optional && !isResolved(q, answers[q.id]));
 
-export function visibleQuestions(spec, answers) {
-  return spec.questions.filter((q) => isVisible(q, answers));
+export function visibleQuestions(spec, answers, forced) {
+  return spec.questions.filter((q) => isVisible(q, answers, forced));
 }
 
-export function progress(spec, answers) {
-  const visible = visibleQuestions(spec, answers).filter((q) => !q.optional);
+export function progress(spec, answers, forced) {
+  const visible = visibleQuestions(spec, answers, forced).filter((q) => !q.optional);
   return { resolved: visible.filter((q) => isResolved(q, answers[q.id])).length, total: visible.length };
 }
 
@@ -66,14 +68,14 @@ export function isCounted(q, a) {
   return false;
 }
 
-export function progressOf(spec, answers) {
-  const visible = visibleQuestions(spec, answers);
+export function progressOf(spec, answers, forced) {
+  const visible = visibleQuestions(spec, answers, forced);
   return { answered: visible.filter((q) => isCounted(q, answers[q.id])).length, total: visible.length };
 }
 
 // One segment per visible question for the progress bar: answered / current / skipped / stale / open.
-export function segmentsOf(spec, answers, current) {
-  return visibleQuestions(spec, answers).map((q) => {
+export function segmentsOf(spec, answers, current, forced) {
+  return visibleQuestions(spec, answers, forced).map((q) => {
     const a = answers[q.id];
     const state = q.id === current ? "current" : a?.stale ? "stale" : a?.flag === "skip" ? "skipped" : isCounted(q, a) ? "answered" : "open";
     return { id: q.id, state };
@@ -97,25 +99,69 @@ export function withRecommendation(q, a) {
 // required questions: "recommend" (or true) takes the recommendation and marks
 // them { flag: "delegate", auto: true }; "skip" leaves them open as
 // { flag: "skip", auto: true }.
-export function finalizeAnswers(spec, answers, { fill = false } = {}) {
-  const out = {};
-  for (const q of visibleQuestions(spec, answers)) {
-    let a = answers[q.id] || emptyAnswer(q);
-    let auto = false;
-    if (fill && !isResolved(q, a)) {
-      // The recommendation is never filled in for a question the user must answer themselves.
-      a = fill === "skip" || q.mine ? { ...a, flag: "skip" } : { ...withRecommendation(q, a), flag: "delegate" };
-      auto = true;
+export function finalizeAnswers(spec, answers, options) {
+  return planAnswers(spec, answers, options).answers;
+}
+
+// Preview and submit the same questions. Start with the ones the user saw:
+// taking a recommendation must never fill a previously hidden follow-up.
+export function planAnswers(spec, answers, { fill = false, forced } = {}) {
+  const visible = visibleQuestions(spec, answers, forced);
+  const draft = Object.fromEntries(visible.map(q => [q.id, answers[q.id] || emptyAnswer(q)]));
+  const open = visible.filter(q => !isResolved(q, draft[q.id]));
+  const proposed = { ...draft };
+  const automatic = new Map();
+  if (fill) {
+    for (const q of open) {
+      const skip = fill === "skip" || q.mine;
+      automatic.set(q.id, skip ? "skip" : "delegate");
+      proposed[q.id] = skip ? { ...draft[q.id], flag: "skip" } : withRecommendation(q, draft[q.id]);
     }
-    const r = compact(q, a);
-    if (auto) r.auto = true;
+  }
+
+  const ghosts = fill && fill !== "skip" && open.length
+    ? recommendationGhosts(spec, visible, open, draft, proposed, forced)
+    : new Map();
+  const questions = visible.filter(q => !ghosts.has(q.id));
+  const out = {};
+  for (const q of questions) {
+    // A delegate flag from the user keeps the displayed ranking. A fallback
+    // without a recommendation must not turn its untouched order into a pick.
+    const r = compact(q, proposed[q.id]);
+    if (automatic.has(q.id)) Object.assign(r, { flag: automatic.get(q.id), auto: true });
     if (Object.keys(r).length || q.type !== "text") {
       const refs = spec.issues && answerIssues(q, r).issueRefs;
       if (refs?.length) r.issueRefs = refs;
       out[q.id] = r;
     }
   }
-  return out;
+  return { questions, answers: out, open: open.filter(q => !ghosts.has(q.id)) };
+}
+
+// A recommendation can hide an automatic answer, but never a person's input.
+// Only on conflict, try the picks in order and delegate without any pick that
+// would hide that input. This keeps independent recommendations intact.
+function recommendationGhosts(spec, visible, open, draft, proposed, forced) {
+  if (!spec.rules?.length && !visible.some(q => q.showIf.length)) return new Map();
+  const hidden = values => evaluate(spec, values, { forced }).ghosts;
+  const protectedInput = q => {
+    const a = draft[q.id];
+    return (q.mine && !q.optional) || a.flag || hasAnswer(a) || isAnswered(q, a)
+      || a.note.trim() || a.attachments.length || a.pins?.length;
+  };
+  const keep = visible.filter(protectedInput);
+  const conflicts = ghosts => keep.some(q => ghosts.has(q.id));
+  const ghosts = hidden(proposed);
+  if (!conflicts(ghosts)) return ghosts;
+  const accepted = { ...draft };
+  for (const { id } of open) {
+    accepted[id] = proposed[id];
+    if (conflicts(hidden(accepted))) {
+      proposed[id] = draft[id];
+      accepted[id] = draft[id];
+    }
+  }
+  return hidden(proposed);
 }
 
 function compact(q, a) {

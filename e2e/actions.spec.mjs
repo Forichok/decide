@@ -149,6 +149,56 @@ test("the page's Export button writes the file beside the answers", async ({ pag
   expect(status).toBe(200);
 });
 
+test("restoring a conditional question counts it and makes it selectable before and after reload", async ({ page }) => {
+  const id = await d.open(spec({
+    questions: [
+      { id: "method", title: "Pickup only?", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] },
+      { id: "area", title: "Area?", showIf: { q: "method", in: ["no"] },
+        options: [{ id: "city", label: "City" }, { id: "all", label: "All" }] },
+      { id: "fee", title: "Delivery fee?", type: "text", showIf: { q: "method", in: ["no"] } },
+      { id: "hours", title: "Delivery hours?", type: "text", showIf: { q: "method", in: ["no"] } },
+    ],
+  }));
+  await openRound(page, d, id);
+  await opt(page, "method", "yes").click();
+  await page.locator('#q-area [data-act="restore"]').click();
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(page.locator("#q-area")).toBeVisible();
+    await expect(page.locator("#bar .bar-segs .seg-dot")).toHaveCount(2, { timeout: 2200 });
+    await expect(page.locator('#toc li[data-qid="area"]')).toBeVisible();
+    await opt(page, "area", reload ? "all" : "city").click();
+    await expect(page.locator(".meta-row .chip.count")).toHaveText("2 of 2 decided");
+    await expect(page.locator("#bar .bar-count")).toHaveText("All decided");
+    await expect.poll(async () => (await d.round(id)).answers.area?.selected).toEqual([reload ? "all" : "city"]);
+  }
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-row")).toHaveCount(2);
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".sum-row")).toHaveCount(2);
+  expect((await d.round(id)).result.answers.area.selected).toEqual(["all"]);
+});
+
+test("an export keeps restored questions without copying the live answers", async ({ page }) => {
+  const id = await d.open(spec({
+    questions: [
+      { id: "pickup", title: "Pickup only?", options: [{ id: "yes", label: "Yes", recommended: true }, { id: "no", label: "No" }] },
+      { id: "area", type: "text", title: "Area?" },
+      { id: "fee", type: "text", title: "Fee?" },
+    ],
+    rules: [{ when: { question: "pickup", in: ["yes"] }, do: [{ ghost: ["area", "fee"] }] }],
+  }));
+  await d.patch(id, { restore: "area" }, { override: true, reason: "Recheck the pickup area" });
+  await d.answer(id, "area", { text: "Draft for just this session" });
+  const { file } = await d.must("POST", `/api/rounds/${id}/export`, { out: path.join(d.project, "pickup.decide.html") });
+  expect(readFileSync(file, "utf8")).not.toContain("Draft for just this session");
+  await page.goto("file://" + file);
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-q")).toHaveText(["Pickup only?", "Area?"], { timeout: 2500 });
+  const meta = await page.locator("#decide-export").textContent();
+  expect(JSON.parse(meta).round.view).toEqual({ restored: ["area"] });
+});
+
 test("an exported file, answered offline, imports back into the round", async ({ page }) => {
   const id = await d.open(spec());
   const out = path.join(d.project, "exported.decide.html");

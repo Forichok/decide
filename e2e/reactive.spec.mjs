@@ -356,3 +356,111 @@ test("an added question keeps the selected answer through reload, Done and the j
   const { entries } = await d.must("GET", "/api/journal");
   expect(entries.find(e => e.round === id).questions).toContain(question.title);
 });
+
+const pickup = spec({
+  questions: [
+    ["method", "How do we hand over orders?", "pickup", "Pickup only", "Delivery"],
+    ["area", "Where do we deliver?", "center", "City center", "Everywhere"],
+    ["fee", "Delivery fee?", "flat", "Flat rate", "Free"],
+  ].map(([id, title, pick, label, other]) => ({
+    id, title, options: [{ id: pick, label, recommended: true }, { id: "other", label: other }],
+  })),
+  rules: [{ when: { question: "method", in: ["pickup"] }, do: [{ ghost: ["area", "fee"] }], reason: "Pickup only" }],
+});
+
+for (const offline of [false, true]) {
+  test(`pickup recommendations omit delivery in review and ${offline ? "the download" : "the live result"}`, async ({ page }) => {
+    const id = await d.open(pickup);
+    if (offline) {
+      const { file } = await d.must("POST", `/api/rounds/${id}/export`, { out: `${d.project}/pickup.decide.html` });
+      await page.goto("file://" + file);
+    } else await openRound(page, d, id);
+
+    await page.locator(".bar-done").click();
+    const rows = page.locator(".rv-row");
+    await expect(rows).toHaveCount(1, { timeout: 1500 });
+    await expect(rows).toContainText("Pickup only");
+    await expect(page.locator("#rv-open")).toContainText("1 question");
+    await page.locator('.rv-fill [value="skip"]').check();
+    await expect(rows).toHaveCount(3);
+    await expect(page.locator("#rv-open")).toContainText("3 questions");
+    await page.locator('.rv-fill [value="recommend"]').check();
+    await expect(rows).toHaveCount(1);
+    const download = offline && page.waitForEvent("download");
+    await page.locator(".review .btn.primary").click();
+    await expect(page.locator(".sum-row")).toHaveCount(1);
+    const result = offline ? JSON.parse(readFileSync(await (await download).path(), "utf8")) : (await d.round(id)).result;
+    expect(result.answers).toEqual({ method: { selected: ["pickup"], flag: "delegate", auto: true } });
+    expect(result.digest).not.toMatch(/\[(area|fee)\]/);
+  });
+}
+
+test("a delivery answer takes priority over an automatic pickup recommendation", async ({ page }) => {
+  const id = await d.open(pickup);
+  await openRound(page, d, id);
+  await page.locator(".bar-done").click();
+  await page.locator(".review .btn.ghost").click();
+  await opt(page, "area", "other").click();
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-fill")).toContainText("Let the agent decide");
+  await expect(page.locator(".rv-a").first()).toContainText("agent decides");
+  await expect(page.locator(".rv-a").nth(1)).toContainText("Everywhere");
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".sum-row")).toHaveCount(3);
+  const { result } = await d.round(id);
+  expect(result.answers.area).toEqual({ selected: ["other"] });
+  expect(result.answers.method.selected).toEqual([]);
+  expect(result.digest).not.toContain("Pickup only");
+});
+
+test("pickup review respects user and agent restores across a reload", async ({ page }) => {
+  const id = await d.open(pickup);
+  await d.patch(id, { ghost: "area" }, { reason: "Check scope" });
+  await openRound(page, d, id);
+  await card(page, "area").locator('[data-act="restore"]').click();
+  await expect.poll(async () => (await d.round(id)).view.ghosts).toEqual([]);
+  await d.patch(id, { restore: "fee" }, { override: true, reason: "Keep both delivery choices" });
+  await page.reload();
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-row")).toHaveCount(3);
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".sum-row")).toHaveCount(3);
+});
+
+test("a delivery answer from a second tab requires a fresh pickup review", async ({ page, context }) => {
+  const id = await d.open(pickup);
+  await openRound(page, d, id);
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-row")).toHaveCount(1);
+  const other = await context.newPage();
+  await openRound(other, d, id);
+  await opt(other, "fee", "other").click();
+  await expect(opt(page, "fee", "other")).toHaveAttribute("aria-checked", "true");
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".rv-row")).toHaveCount(3, { timeout: 2000 });
+  await expect(page.locator(".rv-a").last()).toContainText("Free");
+  expect((await d.round(id)).status).toBe("pending");
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".sum-row")).toHaveCount(3);
+  const { result } = await d.round(id);
+  expect(result.answers.method.selected).toEqual([]);
+  expect(result.answers.fee).toEqual({ selected: ["other"] });
+});
+
+test("a personal decision that opens during pickup review blocks submit", async ({ page }) => {
+  const id = await d.open({
+    ...pickup,
+    questions: [...pickup.questions, {
+      id: "permit", title: "Who signs the delivery permit?", type: "text", mine: true, showIf: { q: "method", in: ["other"] },
+    }],
+  });
+  await openRound(page, d, id);
+  await page.locator(".bar-done").click();
+  await expect(page.locator(".rv-row")).toHaveCount(1);
+  await d.answer(id, "method", { selected: ["other"] });
+  await expect(card(page, "permit")).not.toHaveClass(/st-ghost/);
+  await page.locator(".review .btn.primary").click();
+  await expect(page.locator(".rv-warn.block")).toContainText("Who signs the delivery permit?", { timeout: 2000 });
+  await expect(page.locator(".review .btn.primary")).toBeDisabled();
+  expect((await d.round(id)).status).toBe("pending");
+});
