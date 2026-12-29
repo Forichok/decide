@@ -9,7 +9,7 @@
 <p>
 <a href="https://forichok.github.io/decide/reels/start.html?lang=ru"><picture>
   <source media="(prefers-reduced-motion: no-preference)" type="image/webp" srcset="https://forichok.github.io/decide/media/decide-ru.webp">
-  <img src="https://forichok.github.io/decide/media/decide-ru.jpg" width="1200" height="630" alt="Один свайп возвращает выбранное меню в чат с Codex. Посмотреть демо decide за 24 секунды.">
+  <img src="https://forichok.github.io/decide/media/decide-ru.jpg" width="1200" alt="Один свайп возвращает выбранное меню в чат с Codex. Посмотреть демо decide за 24 секунды.">
 </picture></a>
 </p>
 
