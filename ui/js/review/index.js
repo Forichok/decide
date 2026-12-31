@@ -386,6 +386,16 @@ export function mountReview(round, env) {
   };
 
   // ---- the server's side of the state
+  // A live reply can beat the snapshot fetched after sending a question.
+  // That snapshot may still have useful chapter marks, so order the dialog separately.
+  let dialogSeq = s.seq;
+  function applyDialog(next, seq = dialogSeq) {
+    if (!next || seq < dialogSeq) return false;
+    dialogSeq = seq;
+    s.dialog = next;
+    return true;
+  }
+
   // Events and reads may land out of order: an older picture never replaces a newer one.
   function setReview(review, seq = 0) {
     if (seq && seq < s.seq) return;
@@ -428,7 +438,7 @@ export function mountReview(round, env) {
         }
         return;
       }
-      s.dialog = d.dialog || s.dialog;
+      applyDialog(d.dialog, d.seq);
       setReview(d.review, d.seq);
     } catch {}
     finally { if (onlyEvidence) checking = false; }
@@ -740,9 +750,9 @@ export function mountReview(round, env) {
     id: round.id,
     mode: "review",
     spec: s.spec,
-    setDialog(next) {
+    setDialog(next, seq) {
       const had = new Set(s.dialog.filter((d) => d.reply).map((d) => d.id));
-      s.dialog = next;
+      if (!applyDialog(next, seq)) return;
       s.arrivingReplies = new Set(next.filter(d => d.reply && !had.has(d.id)).map(d => d.id));
       if (s.arrivingReplies.size) toast(t("cr.replied"));
       s.paint();

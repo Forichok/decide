@@ -1043,6 +1043,34 @@ test('phone shows the change, exposes file actions and keeps the editor above th
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+routedTest('a delayed review refresh keeps the reply that already appeared under the line', async ({ page }) => {
+  const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec: SPEC, mode: "review", open: false });
+  // Revisit a fully viewed diff so a coverage write cannot supersede the delayed snapshot.
+  const pieces = (await d.round(id)).review.files.flatMap(file => file.ids);
+  await d.must("POST", `/api/rounds/${id}/coverage`, { pieces: Object.fromEntries(pieces.map(key => [key, "opened"])) });
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  const top = page.locator("#cr-ch-top");
+  await top.locator('tr.cr-line.del[data-key="old:3"] .t').click();
+  const box = page.locator(".cr-compose");
+  await box.locator('[data-kind="question"]').click();
+  await box.locator("textarea").fill("Who reads line 3?");
+  const reply = top.locator('tr.cr-note[data-key="old:3"] .cr-reply');
+  await page.route(`**/api/rounds/${id}`, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    const [question] = snapshot.dialog;
+    expect(question.reply).toBeNull();
+    await d.explain(id, question.qid, "Only the parser does.", { askId: question.id });
+    await expect(reply).toContainText("Only the parser does.");
+    // The chapter mark proves the page applied this response after the live reply.
+    snapshot.review.read.top = true;
+    await route.fulfill({ response, json: snapshot });
+  }, { times: 1 });
+  await box.locator(".btn.primary").click();
+  await expect(top).toHaveClass(/\bread\b/);
+  expect(await reply.textContent()).toContain("Only the parser does.");
+});
+
 routedTest('a second line comment can be sent while the first refresh is still pending', async ({ page }) => {
   const { id } = await d.must("POST", "/api/rounds", { project: d.project, base: "main", head: repo.feature, spec: SPEC, mode: "review", open: false });
   await page.goto(`${d.origin}/?lang=en#r=${id}`);

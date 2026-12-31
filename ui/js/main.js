@@ -481,7 +481,7 @@ function onState(st) {
 }
 
 function onDialog(d) {
-  if (app.view === "round" && app.round.id === d.round) app.round.setDialog(d.dialog);
+  if (app.view === "round" && app.round.id === d.round) app.round.setDialog(d.dialog, d.seq);
 }
 
 // Only repaint the issue surfaces. Other controls can have unsaved user input.
