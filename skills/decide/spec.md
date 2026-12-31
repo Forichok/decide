@@ -121,6 +121,7 @@
 | `spot` | Mark points or areas on the question's first picture (images), each with an optional note; answers are in percent. | `maxSpots` |
 | `versus` | Four to eight options compared in pairs (arrow keys) until one wins: a knockout, at most 7 pairs. Answer: winner, order, pairs. | none |
 | `tune` | A panel of knobs (range, toggle, select, color, text, image) that drives a live mockup in `preview` or a table of derived numbers; the answer is the values. | `knobs`, `presets`, `frames`, `themes`, `derived` |
+| `plan` | Review plan.text as Markdown. The owner approves it or requests edits to exact passages. Set plan.previous to the prior round ID and reply by edit ID. | `plan` |
 <!-- /registry:types -->
 
 ### New in 3.0

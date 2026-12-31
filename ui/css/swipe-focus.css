@@ -3,18 +3,13 @@
 .sw-progress { display: none; }
 .sw.sw-focused {
   --sw-w: 750px;
-  --card-bg: linear-gradient(125deg, var(--surface-3), var(--surface-2) 85%);
-  --card-edge: var(--line-strong);
-  --card-shadow: inset 0 1px var(--glass-hl), var(--shadow-3);
-  --card-blur: none;
   display: block; padding: 0;
 }
-:root[data-theme="light"] .sw-focused { --card-bg: linear-gradient(125deg, var(--surface), var(--surface-solid)); }
 .sw-focused .sw-stage {
   display: flex; padding: 12px 0 18px; height: 100%; gap: 12px;
 }
 .sw-focused .sw-stage > * { order: 0; }
-.sw-focused .sw-stage > .eyebrow { margin: 0; }
+.sw-focused .sw-stage > .eyebrow { margin: 0; align-self: center; width: min(var(--sw-w), 100%); }
 .sw-focused .sw-top { margin-top: auto; grid-template-columns: minmax(0, auto) minmax(28px, 1fr) auto; gap: 12px; }
 .sw-focused .sw-title { font-size: 15px; color: var(--tx-mut); line-height: 1.3; overflow-wrap: anywhere; }
 .sw-focused .sw-meta { grid-column: 3; gap: 6px; align-items: center; }
@@ -100,7 +95,7 @@
 .sw-focus .sw-sides:not(:has(.with-media)) { position: static; padding: 0; margin: 0; background: transparent; }
 .sw-focus .sw-sides:not(:has(.with-media)) .sw-side {
   min-height: 58px; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--tx) 8%, var(--surface-2)); box-shadow: inset 0 1px var(--glass-hl), var(--shadow-1);
+  background: var(--surface-solid); box-shadow: var(--shadow-1);
 }
 .sw-focus .sw-sides:not(:has(.with-media)) .sw-side-pick {
   grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 7px; justify-items: center; align-items: center; text-align: center;
@@ -113,12 +108,10 @@
 .sw-focus .sw-sides:not(:has(.with-media)) .right .sw-side-key { grid-column: 3; }
 .sw-focus .sw-sides:not(:has(.with-media)) .sw-side-detail { grid-column: 1 / -1; color: inherit; }
 .sw-focus .sw-sides:not(:has(.with-media)) .sw-side-rec { top: 50%; transform: translateY(-50%); color: inherit; }
-.sw-focus .sw-sides:not(:has(.with-media,.rec)) .right,
-.sw-focus .sw-sides:not(:has(.with-media)) .rec {
-  color: var(--on-accent); border-color: transparent;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 83%, var(--tx)), var(--accent));
+.sw-focus .sw-sides:not(:has(.with-media)) .rec .sw-side-rec { color: var(--accent); }
+.sw-focus .sw-sides:not(:has(.with-media)) :is(.rec, .sw-side:hover) {
+  border-color: var(--accent-line); background: var(--accent-soft);
 }
-.sw-focus .sw-sides:not(:has(.with-media)) .sw-side:hover { border-color: var(--accent-line); filter: brightness(1.07); }
 .sw-focus .sw-own, .sw-focused .sw-key:is(.left,.right,.fold,.down) { display: none; }
 .sw-focused .sw-keys { gap: clamp(10px, 2vw, 26px); flex-wrap: nowrap; }
 .sw-focused .sw-key {

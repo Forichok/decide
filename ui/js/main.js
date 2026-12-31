@@ -3,7 +3,7 @@
 // the review → submit flow. Swipe rounds mount their own screen (swipe.js).
 
 import { play } from "./motion.js";
-import { $, $$, icon } from "./dom.js";
+import { $, $$, icon, setLabel } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import * as net from "./net.js";
 import { answererName, cancelRound, download, getRound, getState, listen, offline, reopen } from "./net.js";
@@ -16,14 +16,14 @@ import { mountSwipe } from "./swipe/index.js";
 import { mountVisual } from "./visual/index.js";
 import { mountReview } from "./review/index.js";
 import { pasteLine, renderIdle, roundTabs, updatePresence } from "./header.js";
-import { renderDone } from "./done.js";
+import { mountDone } from "./done.js";
 import { createInbox, dismissRound, loadInbox, notifyNew } from "./inbox.js";
 import { baseName, nextRound } from "./inbox-logic.js";
 import { showStopped } from "./stopped.js";
 import { renderJournal } from "./journal.js";
 import { renderSettings } from "./settings.js";
 import { bindKeys } from "./nav.js";
-import { closeOverlays, confirmCancel, openHelp, openReview, reviewKey, toast } from "./overlays.js";
+import { closeOverlays, confirmCancel, dismissRoundToast, openHelp, openReview, reviewKey, toast } from "./overlays.js";
 import { isResolved, recommendedIds } from "./logic.js";
 import { typeOf } from "./types/index.js";
 import { badgeCount, registerShell, setBadge, wrongPort } from "./pwa.js";
@@ -36,9 +36,9 @@ const app = {
   connected: false,
   view: "boot", // round | done | idle | journal
   round: null, // mounted round, see round.js
+  opening: null, // the round request that can still replace the current page
   done: null, // { id, result } while the done screen is shown
   seen: new Set(),
-  sending: false,
   closing: null, // "failed" after a Close tab the browser refused, else null
   inbox: [], // the rail's rows, see inbox.js
   advance: null, // seconds until Done goes on to the next round, or null
@@ -104,15 +104,15 @@ function env() {
     project: app.projectDir,
     history: app.state.history,
     connected: app.connected,
-    delivery: app.done && deliveryOf(app.done.id),
+    delivery: app.done && deliveryOf(),
     closing: app.closing,
     idleError: app.view === "idle" ? app.idleError : null,
     closeTab,
     spec: app.spec,
-    nextRound: app.view === "done" ? nextRound(app.inbox.length ? app.inbox : [], app.done?.id) : null,
+    nextRound: app.view === "done" ? nextRound(app.inbox, app.done.id) : null,
     advance: app.advance,
     stay,
-    inbox: { count: app.inbox.length, toggle: () => toggleRail() },
+    inbox: { count: app.inbox.length, toggle: event => rail?.toggle(event.currentTarget) },
     copyNudge,
     help: openHelp,
     isDark,
@@ -127,7 +127,7 @@ function env() {
     download,
     reopen: () => app.done && (reopen(), openRound(app.done.id)),
     leaveJournal,
-    finished: (id, result) => showDone(id, result),
+    finished: finishRound,
     go,
     submit: review,
     cancel,
@@ -137,26 +137,37 @@ function env() {
 }
 
 // ---- views
-async function openRound(id, fallback = false) {
+// An explicit screen keeps layout independent of descendant mutations
+// while the browser replaces a whole round, menu or receipt.
+function showView(view, screen = view) {
+  app.opening = null;
+  app.view = view;
+  $("#main").dataset.screen = screen;
+}
+
+async function openRound(id) {
+  const request = { id };
+  app.opening = request;
   let data;
   try {
     data = await getRound(id);
   } catch {
-    const next = fallback && app.state.rounds.find((r) => r.id !== id);
-    if (next) return openRound(next.id, false);
+    if (app.opening !== request) return;
     return showIdle(t("idle.badRound", id));
   }
+  if (app.opening !== request) return;
   history.replaceState(null, "", `#r=${data.id}`);
   app.projectDir = data.project || app.projectDir;
   app.seen.add(data.id);
+  dismissRoundToast(data.id);
   if (data.status === "pending") showRound(data);
-  else showDone(data.id, data.result || { cancelled: true }, data.spec);
+  else showDone(data.id, data.result || { cancelled: true }, data.spec, data);
 }
 
 function showRound(data) {
   disarmAdvance();
   app.round?.stop();
-  app.view = "round";
+  showView("round", data.spec.browse ? "browse" : data.mode || "questions");
   app.done = null;
   // The header draws the round's own buttons for the round being shown, before app.round names it.
   const e = { ...env(), currentId: data.id };
@@ -170,10 +181,21 @@ function showRound(data) {
   play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
 }
 
-function showDone(id, result, spec = null) {
+// The state stream and the submit response can each deliver the receipt.
+// The later one must leave the reader where they went after the first.
+function currentRound(id) {
+  return app.round?.id === id && (!app.opening || app.opening.id === id);
+}
+
+function finishRound(id, result) {
+  if (currentRound(id)) showDone(id, result);
+}
+
+function showDone(id, result, spec = null, delivery = null) {
   const justFinished = app.round?.id === id;
-  app.spec = spec || app.round?.spec || (app.done?.id === id ? app.spec : null);
-  if (app.done?.id !== id) {
+  const same = app.done?.id === id;
+  app.spec = spec || app.round?.spec || (same ? app.spec : null);
+  if (!same) {
     disarmAdvance();
     app.closing = null;
     app.done = { id, justFinished };
@@ -181,25 +203,60 @@ function showDone(id, result, spec = null) {
   // only the round being settled drops its queue: another pending round still reports what was seen
   app.round?.stop({ settled: app.round.id === id });
   app.round = null;
-  app.view = "done";
+  showView("done");
+  saveDelivery(app.done, delivery || app.state.history.find(entry => entry.id === id));
   app.done.result = result;
-  installIssues({ id, spec: app.spec || {}, offline: true });
-  hideBar();
-  renderDoneView();
-  window.scrollTo({ top: 0 });
-  syncRail();
+  if (!same) {
+    installIssues({ id, spec: app.spec || {}, offline: true });
+    hideBar();
+  }
   armAdvance();
+  if (!same) window.scrollTo({ top: 0, behavior: "instant" });
+  syncRail();
 }
 
 // ---- after Done, leave time to read the result or stay on the page
-const deliveryOf = (id) => app.state.history.find((e) => e.id === id) || { delivered: true };
+const deliveryOf = () => app.done?.delivery || { delivered: false };
 const ADVANCE_SEC = 6;
 const CLOSE_SEC = 10;
+
+function saveDelivery(done, fresh) {
+  if (!fresh) return;
+  const previous = done.delivery;
+  const report = fresh.report;
+  const priorReport = previous?.report;
+  const newer = !priorReport?.at || !report?.at || report.at >= priorReport.at;
+  done.delivery = {
+    delivered: Boolean(fresh.delivered || previous?.delivered),
+    listening: fresh.listening,
+    report: report && newer ? report : priorReport,
+    canSaveAdr: fresh.canSaveAdr ?? previous?.canSaveAdr,
+  };
+}
+
+function refreshDoneDelivery(state) {
+  const done = app.done;
+  const entry = state.history.find(item => item.id === done.id);
+  saveDelivery(done, entry);
+  armAdvance();
+  // An answer in another tab can replace one of this receipt's decisions.
+  // Refresh once per new decision. Ordinary delivery events stay local.
+  const latest = state.history.find(item => item.id !== done.id && item.status === "answered" && (!item.project || item.project === app.projectDir))?.id;
+  const changed = latest && latest !== done.lastChecked && done.screen?.canSaveAdr;
+  if ((!entry || changed) && !offline && !done.result.cancelled && !done.result.dismissed) {
+    getRound(done.id).then(fresh => {
+      if (app.state !== state || app.done !== done) return;
+      done.lastChecked = latest;
+      saveDelivery(done, fresh);
+      armAdvance();
+    }).catch(() => {});
+  }
+}
 
 function advanceAction() {
   if (offline || !app.connected || !app.done || app.done.stay) return null;
   const { id, result, justFinished } = app.done;
-  const delivered = app.state.history.find(row => row.id === id)?.delivered;
+  const delivered = deliveryOf().delivered;
   if (!result?.cancelled && !result?.dismissed && !delivered) return null;
   if (nextRound(app.inbox, id)) return "next";
   if (justFinished && !nextRound(app.state.rounds, id)) return "close";
@@ -207,25 +264,24 @@ function advanceAction() {
 }
 
 function armAdvance() {
+  if (!app.done) return;
   const action = advanceAction();
-  if (app.advanceAction === action) return;
-  disarmAdvance();
-  app.advanceAction = action;
-  if (!action) return rerenderStatic();
-  app.advance = action === "close" ? CLOSE_SEC : ADVANCE_SEC;
-  rerenderStatic();
-  app.advanceTimer = setInterval(() => {
-    if (advanceAction() !== action) return armAdvance();
-    app.advance -= 1;
-    if (app.advance > 0) {
-      const count = $(".next-count");
-      if (count) count.textContent = t(action === "close" ? "done.closeIn" : "done.advance", app.advance);
-      return;
+  if (app.advanceAction !== action) {
+    disarmAdvance();
+    app.advanceAction = action;
+    if (action) {
+      app.advance = action === "close" ? CLOSE_SEC : ADVANCE_SEC;
+      app.advanceTimer = setInterval(() => {
+        if (advanceAction() !== action) return armAdvance();
+        app.advance -= 1;
+        if (app.advance > 0) return renderDoneView();
+        if (action === "close") return closeTab();
+        stay();
+        openRound(nextRound(app.inbox, app.done.id).id);
+      }, 1000);
     }
-    if (action === "close") return closeTab();
-    stay();
-    openRound(nextRound(app.inbox, app.done.id).id);
-  }, 1000);
+  }
+  renderDoneView();
 }
 
 function disarmAdvance() {
@@ -236,20 +292,31 @@ function disarmAdvance() {
 }
 
 function stay() {
+  if (!app.done || app.done.stay) return;
   app.done.stay = true;
-  disarmAdvance();
-  for (const el of $$(".done-card .next-count, .done-card .next-count + button")) el.remove();
+  if (app.advanceAction) armAdvance();
+}
+
+function bindDoneReading() {
+  const stayOnInteraction = ({ target }) => {
+    if (app.done && target instanceof Element &&
+        target.closest(".done-view, #rail, #overlay, dialog.issue-dialog") && !target.closest("[data-done-stay]")) stay();
+  };
+  document.addEventListener("pointerdown", stayOnInteraction, true);
+  document.addEventListener("focusin", stayOnInteraction, true);
+  document.addEventListener("wheel", stayOnInteraction, { capture: true, passive: true });
+  document.addEventListener("touchmove", stayOnInteraction, { capture: true, passive: true });
+  window.addEventListener("scroll", () => { if (window.scrollY) stay(); }, { passive: true });
 }
 
 function closeTab() {
   const done = app.done;
-  done.stay = true;
-  disarmAdvance();
+  stay();
   window.close();
   setTimeout(() => {
     if (app.done !== done) return;
     app.closing = "failed";
-    rerenderStatic();
+    renderDoneView();
   }, 400);
 }
 
@@ -266,7 +333,7 @@ function showIdle(message) {
   app.round?.stop();
   app.round = null;
   installIssues();
-  app.view = "idle";
+  showView("idle");
   app.done = null;
   hideBar();
   $("#main").replaceChildren(renderIdle(((app.idleError = message || null), env())));
@@ -281,7 +348,7 @@ function showJournal() {
   app.round?.stop();
   app.round = null;
   installIssues();
-  app.view = "journal";
+  showView("journal");
   app.done = null;
   hideBar();
   $("#main").replaceChildren(renderJournal(env()));
@@ -317,7 +384,7 @@ function showSettings() {
   app.round?.stop();
   app.round = null;
   installIssues();
-  app.view = "settings";
+  showView("settings");
   app.done = null;
   hideBar();
   $("#main").replaceChildren(renderSettings(env()));
@@ -362,11 +429,9 @@ function ensureRail() {
   const scrim = Object.assign(document.createElement("div"), { className: "rail-scrim", onclick: closeRail });
   $(".layout").prepend(rail.el);
   document.body.append(scrim);
-  document.addEventListener("keydown", (e) => e.key === "Escape" && document.body.classList.contains("rail-open") && closeRail());
 }
 
-const toggleRail = () => document.body.classList.toggle("rail-open");
-const closeRail = () => document.body.classList.remove("rail-open");
+const closeRail = () => rail?.close();
 
 function syncRail() {
   if (offline) return;
@@ -375,9 +440,10 @@ function syncRail() {
   rail.set(app.inbox, app.round?.id ?? app.done?.id ?? null);
   // The header's "Rounds · n" button, where the rail is a drawer.
   for (const b of $$(".inbox-btn")) {
-    $(".inbox-label", b).textContent = t("inbox.button", app.inbox.length);
-    $(".inbox-number", b).textContent = String(app.inbox.length);
+    setLabel($(".inbox-label", b), t("inbox.button", app.inbox.length));
+    setLabel($(".inbox-number", b), app.inbox.length);
     b.hidden = app.inbox.length < 2;
+    b.closest(".eyebrow")?.classList.toggle("with-rounds", !b.hidden);
   }
 }
 
@@ -389,12 +455,9 @@ function refreshInbox() {
     railTimer = setTimeout(async () => {
       const rows = await loadInbox(app.state);
       if (rows) {
-        const nextId = () => (app.view === "done" ? nextRound(app.inbox, app.done.id)?.id : null);
-        const before = nextId();
         app.inbox = rows;
         setBadge(badgeCount(rows, app.state));
         syncRail();
-        if (nextId() !== before) rerenderStatic();
         if (app.view === "done") armAdvance();
       }
       resolve();
@@ -412,27 +475,30 @@ function onState(st) {
   refreshInbox();
   const announce = () => {
     for (const r of fresh) {
-      toast(t("toast.newRound", r.title));
+      toast(t("toast.newRound", r.title), r.id);
       notifyNew(rowOf(r));
     }
   };
   if (app.view === "round") {
     const current = st.rounds.find((r) => r.id === app.round.id);
-    if (!current) return openRound(app.round.id, false);
+    if (!current) {
+      if (!app.opening) return openRound(app.round.id);
+      return;
+    }
     if (app.round.setListening) app.round.setListening(current.listening !== false);
     else updatePresence(current.listening !== false);
     refreshTabs();
     return announce();
   }
   // Sitting on the inbox (nothing open): the new round opens here. Elsewhere it joins the rail.
-  if (fresh.length && (app.view === "idle" || app.view === "boot")) return openRound(fresh.at(-1).id);
+  if (fresh.length && (app.view === "idle" || app.view === "boot")) return openRound((fresh.find(r => r.blockedStep) || fresh.at(-1)).id);
   announce();
-  if (app.view === "journal") return;
+  if (app.view === "done") return refreshDoneDelivery(st);
   rerenderStatic();
 }
 
 function onDialog(d) {
-  if (app.view === "round" && app.round.id === d.round) app.round.setDialog(d.dialog);
+  if (app.view === "round" && app.round.id === d.round) app.round.setDialog(d.dialog, d.seq);
 }
 
 // Only repaint the issue surfaces. Other controls can have unsaved user input.
@@ -469,35 +535,30 @@ function onStatus(ok) {
   app.connected = ok;
   document.body.classList.toggle("offline", !ok);
   showStopped(!ok, app.state);
-  if (app.view === "done") armAdvance();
-  if (app.view !== "round") rerenderStatic();
+  if (app.view === "done") return armAdvance();
+  rerenderStatic();
 }
 
 function renderDoneView() {
-  const { id, result } = app.done;
-  const view = renderDone(result, env());
-  const ring = $(".ring", view);
-  const state = ring.className;
-  $("#main").replaceChildren(view);
-  if (app.done.lastRing !== state) {
-    app.done.lastRing = state;
-    play(ring, [
-      { scale: ".78", opacity: .35 }, { scale: "1.045", offset: .62 }, { scale: "1", opacity: 1 },
-    ], { duration: 355 });
-    if (state === "ring") ring.classList.add("arrived");
+  const done = app.done;
+  const current = env();
+  if (!done.screen) {
+    done.screen = mountDone(done.result, current);
+    $("#main").replaceChildren(done.screen.el);
   }
-  const title = result?.cancelled ? "title.cancelled" : offline ? "title.file" : deliveryOf(id).delivered ? "title.sent" : "title.saved";
-  document.title = `${t(title)} — decide`;
+  done.screen.update(current);
+  const title = done.result?.cancelled ? "title.cancelled" : offline ? "title.file" : current.delivery.delivered ? "title.sent" : "title.saved";
+  const text = `${t(title)} — decide`;
+  if (document.title !== text) document.title = text;
 }
 
 function rerenderStatic() {
-  if (app.view === "done") renderDoneView();
-  else if (app.view === "idle") $("#main").replaceChildren(renderIdle(env()));
+  if (app.view === "idle") $("#main").replaceChildren(renderIdle(env()));
 }
 
 // ---- review, submit, cancel
 function review() {
-  if (app.view !== "round" || app.sending) return;
+  if (app.view !== "round" || app.round.sending) return;
   // A swipe deck and a code review have their own way to end.
   if (app.round.finish) return app.round.finish();
   if (app.round.focusPendingEdit?.()) return;
@@ -518,8 +579,8 @@ function showAnswerReview(r, name) {
 
 async function send(fill, name, reviewed) {
   const r = app.round;
-  if (!r || app.sending) return;
-  app.sending = true;
+  if (!r || r.sending) return;
+  r.sending = true;
   try {
     // A flag or an answer still on its way lands first: the server adds the flags to the answers it sends.
     await store.flush();
@@ -529,12 +590,13 @@ async function send(fill, name, reviewed) {
     // Another tab or a patch can change the branch while the dialog is open.
     if (latest.open.some(q => q.mine && !q.optional) || reviewKey(latest, r.comment().trim()) !== reviewed) return showAnswerReview(r, name);
     const res = await r.submit({ ...r.payload(latest.answers), ...(offline ? { name } : {}) });
-    showDone(r.id, res.result);
+    if (r === app.round) finishRound(r.id, res.result);
   } catch (e) {
-    if (e.status === 409) openRound(r.id, false);
+    if (r !== app.round || !currentRound(r.id)) return;
+    if (e.status === 409) openRound(r.id);
     else toast(t("toast.sendFailed"));
   } finally {
-    app.sending = false;
+    r.sending = false;
   }
 }
 
@@ -544,9 +606,10 @@ function cancel() {
   confirmCancel(async () => {
     try {
       const res = await cancelRound(id);
-      showDone(id, res.result || { cancelled: true });
+      finishRound(id, res.result || { cancelled: true });
     } catch (e) {
-      if (e.status === 409) openRound(id, false);
+      if (!currentRound(id)) return;
+      if (e.status === 409) openRound(id);
       else toast(t("toast.cancelFailed"));
     }
   });
@@ -667,15 +730,18 @@ function bindFrameFocus() {
 // ---- skip link: first stop in the tab order
 function skipLink() {
   const main = $("#main");
-  main.setAttribute("tabindex", "-1");
   const a = document.createElement("a");
   a.className = "skip-link";
   a.href = "#main";
   a.textContent = t("a11y.skip");
   a.addEventListener("click", (e) => {
     e.preventDefault();
-    main.focus();
-    main.scrollIntoView();
+    // Give the skip link a target only while it needs one. In WebKit a
+    // permanently focusable main can scroll on a button's mousedown.
+    main.tabIndex = -1;
+    main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+    main.focus({ preventScroll: true });
+    main.scrollIntoView({ behavior: "instant" });
   });
   document.body.prepend(a);
 }
@@ -695,9 +761,7 @@ async function boot() {
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintTheme);
   bindKeys({ find: () => app.round?.find?.(), canFind: () => Boolean(app.round?.find), submit: review, step: (d) => app.round && step(d), nextOpen, act, help: () => (app.round?.help ? app.round.help() : swiping() || openHelp()), pick });
-  document.addEventListener("focusin", (e) => {
-    if (app.done?.justFinished && e.target.closest("textarea, input, [contenteditable=true], [role=dialog], .issue-cards, dialog.issue-dialog")) stay();
-  });
+  bindDoneReading();
   bindDrop();
   bindFrameFocus();
   try {
@@ -724,7 +788,7 @@ async function boot() {
   if (location.hash === "#journal") showJournal();
   else if (location.hash === "#settings") showSettings();
   else if (id) await openRound(id);
-  else if (app.state.rounds.length) await openRound(app.state.rounds.at(-1).id);
+  else if (app.state.rounds.length) await openRound((app.state.rounds.find(r => r.blockedStep) || app.state.rounds.at(-1)).id);
   else if (app.view === "boot") showIdle();
   const es = listen(onState, onStatus, onDialog, onDeck, app.round?.setView && app.round.id);
   net.onEvent("subscribe", ({ id, seq }) => {

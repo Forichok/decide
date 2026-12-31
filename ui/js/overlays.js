@@ -341,10 +341,16 @@ export function confirmCancel(onConfirm) {
 }
 
 let toastTimer = null;
-export function toast(text) {
+let toastRound = null;
+export function toast(text, roundId = null) {
   const el = $("#toast");
+  toastRound = roundId;
   el.textContent = text;
   el.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+export function dismissRoundToast(id) {
+  if (toastRound === id) $("#toast").classList.remove("show");
 }

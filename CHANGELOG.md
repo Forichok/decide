@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.6.0](https://github.com/Forichok/decide/releases/tag/v3.6.0) · 2026-12-31
+
+- Select a phrase in a Markdown plan and send a replacement or a question. When the agent brings back the next draft, see what changed and ask for a missing line back. In the [walkthrough](https://github.com/Forichok/decide/blob/v3.6.0/docs/plan-review.md), try publishing a 61-word note before and after raising the limit from 60 to 80.
+- Change one answer in the project journal. The old answer stays in the history. Only decisions explicitly linked to it come up for review.
+- Review selected files before committing. Open the line behind a decision and see whether the check ran on that version. A file with changes from several tasks appears in full.
+- Ask the agent to repeat a visual check from a pin. For example, try a title of 81 words. The request sends a word count so the agent can generate a sample. Confirm the result on the build you reviewed.
+- Check the brief and your answers together before finishing Swipe. If the agent changes the brief while you read, decide asks you to review it again. After you send, you can see when the agent picked up your answers and what it reported.
+
+Run `node scripts/demo-plan.mjs --lang en` from a checkout. A scripted agent edits a temporary plan. [Инструкция на русском](https://github.com/Forichok/decide/blob/v3.6.0/docs/plan-review.ru.md)
+
+[Changes since 3.5.3](https://github.com/Forichok/decide/compare/v3.5.3...v3.6.0)
+
 ## [3.5.3](https://github.com/Forichok/decide/releases/tag/v3.5.3) · 2026-12-29
 
 - If you started a session with decide 3.4.0 or earlier, restart it after updating. Sessions using 3.5.0–3.5.2 can stay open.

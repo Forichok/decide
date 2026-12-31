@@ -9,11 +9,11 @@ export const baseName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\
 // The server's order is kept as it comes. This is the same order for the fallback below:
 // open rounds first (high stakes first, then the longest waiting), then the older group.
 export function orderRows(rows) {
-  const rank = (r) => [r.older ? 1 : 0, r.stakes === "high" ? 0 : 1, Number(r.createdAt) || 0];
+  const rank = (r) => [r.older ? 1 : 0, r.blockedStep ? 0 : 1, r.stakes === "high" ? 0 : 1, Number(r.createdAt) || 0];
   return [...rows].sort((a, b) => {
     const x = rank(a);
     const y = rank(b);
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3];
   });
 }
 
@@ -31,6 +31,7 @@ export function rowsFromState(state, now = Date.now()) {
       ...(r.browse && { browse: true }),
       answered: null,
       total: Number(r.count) || 0,
+      ...(r.blockedStep && { blockedStep: r.blockedStep }),
       listening,
       stakes: r.stakes === "high" ? "high" : null,
       createdAt,

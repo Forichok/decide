@@ -6,7 +6,7 @@ import { defaultSelected, joinParts, ownPart, recommendChoice } from "./shared.j
 // A default naming options still preselects them, as it always did (a showIf may read it).
 export const emptyAnswer = (q) => ({ selected: defaultSelected(q) });
 export const isAnswered = (q, a) => a.text.trim().length > 0;
-export const compact = (q, a) => (a.text.trim() ? { text: a.text.trim() } : {});
+export const compact = (q, a) => (!(q.amends && a.flag) && a.text.trim() ? { text: a.text.trim() } : {});
 export const check = (q, raw, { str }) => (str(raw.text) ? { text: str(raw.text) } : {});
 export const recommend = recommendChoice(true);
 export const describe = (q, r, w) => joinParts(ownPart(r, w), r.text ? `"${r.text}"` : "");

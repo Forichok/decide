@@ -9,13 +9,8 @@
   font-weight: 650;
   color: var(--tx-mut);
   margin-bottom: var(--space-6);
-  padding: 6px 8px 6px 14px;
-  border-radius: 999px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 var(--glass-hl), var(--glass-shadow);
+  padding: 2px 0 12px;
+  border-bottom: 1px solid var(--line-strong);
 }
 .eyebrow .logo {
   width: 20px;
@@ -34,19 +29,27 @@
 .eyebrow .spacer {
   flex: 1;
 }
-.eyebrow .brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
-.eyebrow .brand:hover { color: var(--tx); }
+.eyebrow .brand {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 19px; font-weight: 720;
+  color: var(--tx); letter-spacing: -.045em; text-decoration: none;
+}
+.eyebrow .brand:hover { color: var(--accent-tx); }
 /* The row never squeezes its dot or its buttons; on a phone it packs tighter and leaves GitHub to the footer. */
 .eyebrow > :not(.spacer) { flex-shrink: 0; }
 @media (max-width: 480px) {
-  .eyebrow { gap: 6px; padding-left: 12px; }
+  .eyebrow { gap: 6px; }
   .eyebrow .gh { display: none; }
   /* One row with the rounds button or a round's thread button has no room for the word: the mark alone
      stays, the link keeps its name for a screen reader. */
-  .eyebrow:has(.inbox-btn:not([hidden])) .brand > span:not(.logo), .eyebrow:has(.round-thread-button) .brand > span:not(.logo) {
+  .eyebrow.with-rounds .brand > span:not(.logo), .eyebrow.with-thread .brand > span:not(.logo) {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .eyebrow:has(.inbox-btn:not([hidden])) .brand, .eyebrow:has(.round-thread-button) .brand { min-width: 44px; min-height: 44px; justify-content: center; margin-left: -12px; }
+  .eyebrow.with-rounds .brand, .eyebrow.with-thread .brand { min-width: 44px; min-height: 44px; justify-content: center; }
+}
+@media (min-width: 380px) and (max-width: 480px) {
+  .eyebrow.with-thread:not(.with-rounds) .brand > span:not(.logo) {
+    position:static; clip-path: none; width: auto; height: auto;
+  }
 }
 /* Keep the round switcher and its live count on one line on small phones. */
 .inbox-icon { display: none; }
@@ -221,10 +224,9 @@ abbr.term:focus::after {
 .question-top .fit-btn:hover { background: var(--surface-3); }
 .question-top .presence-note { margin: 0; font-size: 13px; align-items: baseline; }
 .question-top .presence-note .pn-dot { align-self: flex-start; margin-top: 7px; }
-.question-top .intro { margin-top: 16px; }
+.question-top .intro { margin-top: 12px; font-size: 16px; }
 .question-top + .sec, .question-top + .q-brief { margin-top: var(--space-5); }
 @media (max-width: 640px) {
-  .wrap:has(> .question-top) { padding-top: 12px; }
   .question-top .eyebrow { margin-bottom: 18px; }
   .question-top .meta-row { gap: 2px 9px; }
   .question-top .meta-row .chip.static { font-size: 12px; }
@@ -232,4 +234,10 @@ abbr.term:focus::after {
   .question-top .fit-btn .i { width: 15px; height: 15px; }
   .question-top .presence-note summary { padding-block: 0; }
   .question-top + .sec, .question-top + .q-brief { margin-top: 16px; }
+}
+
+.wrap:is([data-screen="questions"], [data-screen="journal"], [data-screen="done"]) { padding-top: 16px; }
+@media (max-width: 640px) {
+  .wrap:is([data-screen="questions"], [data-screen="journal"], [data-screen="done"]) { padding-top: 7px; }
+  .eyebrow { padding: 0 0 5px; }
 }

@@ -169,6 +169,10 @@ test("export: one self-contained page, its modules resolved through the import m
   assert.match(html, /data:image\/svg\+xml;name=home-list\.svg;base64,/);
   assert.match(html, /data:text\/html;charset=utf-8;name=card\.html;base64,/);
   const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]);
+  for (const live of ["swipe/deck", "visual/evidence", "review/working-scope"]) {
+    assert.equal(map.imports["@decide/" + live + ".js"], undefined, "live-only module " + live);
+  }
+  assert.ok(map.imports["@decide/types/plan.js"]);
   for (const [key, uri] of Object.entries(map.imports)) {
     const source = Buffer.from(uri.split(",")[1], "base64").toString("utf8");
     for (const [, spec] of source.matchAll(/^\s*(?:import|export)\b[^;"'`]*?\bfrom\s*["']([^"']+)["']/gm)) assert.ok(map.imports[spec], `${key} imports ${spec}, missing from the map`);

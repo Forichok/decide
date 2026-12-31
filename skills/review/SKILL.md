@@ -15,10 +15,9 @@ Group changes into chapters by purpose. Readers can press `N` to move
 through the review, leave a fix or nit on a line, or ask you a question.
 They can approve, approve with nits or return the change.
 
-The server reads the diff from git itself. You never paste a diff: you write
-the words and say which hunks belong to which chapter. The snapshot is taken
-once, when the review opens, and holds commits only. Uncommitted work is not
-in it, so commit before you call `review`.
+The server reads the diff from git. Choose a commit range or a snapshot of
+the changed files for this task before a commit. Write the explanation and
+group the hunks by purpose. Keep the same snapshot for checks and review.
 
 Use plain `/decide` to explore alternatives before implementation. In a review,
 ask yes/no questions about behaviour already present in the change.
@@ -66,6 +65,7 @@ Exported offline pages have no conversation button.
 | nothing                  | Review the current branch against its base              |
 | a branch or a commit     | Review that head against the default base (`head`)      |
 | `<base>..<head>`         | Review that range: pass them as `base` and `head`       |
+| uncommitted changes      | Select the changed files for this task against HEAD     |
 | a path to a review JSON  | Run that spec (`specPath`)                              |
 
 The default base is the remote's default branch, else `main` or `master`.
@@ -73,14 +73,39 @@ The diff runs from the point where the branch left the base to the head, so
 what landed on the base since is not in the review. A follow-up uses the
 previous round's head as its base. Set `previous: false` for the full branch.
 
+## Review before a commit
+
+Select only the paths involved in this task. Name each changed file relative
+to the worktree root. `outline {project, files: ["src/note.js", "src/form.js"],
+mixed: ["src/form.js"]}` includes staged and unstaged edits and selected
+untracked files. List paths with work from several tasks in `mixed` as well.
+The owner sees those files in full. Never infer authorship from the diff.
+
+On the CLI repeat `--files <path>` and `--mixed <path>` as needed. Use the same
+selection when requesting a key place. Copy `skeleton.workingTree` including
+`files`, optional `mixed` and `version` into the review. Omit `base`, `head`
+and `previous`. The owner can add other changed files offered by the snapshot.
+Repeat the checks for an expanded or changed version before claiming a pass.
+
+## Link the evidence
+
+Reuse the exact `task` from the decisions. Get the IDs with
+`history {project, task, stage: "code"}`. Set `blockedStep` if waiting on
+this review actually stops a step. Each `outcomes` item links one current
+`decision` ID to a short `result`, `status` (`met`, `open` or `changed`),
+`target` chapter ID, its exact `focus.at` as `at`, `check` matching one
+`checks[].command` and the full `snapshot.head` as `version`. Only report
+`met` for a check you ran successfully on that version. A missing line,
+nonzero exit, ambiguous check or stale version leaves it open.
+
 ## The loop
 
 Always pass `project`, the absolute path of the project you work in.
 
-1. Commit the change. Run the checks and note for each the command, the exit
+1. Select the snapshot. Run the checks and note for each the command, the exit
    code and the seconds. The page runs nothing, and the user approves on what
    you report.
-2. Run `outline {project}` (pass `base` and `head` when needed). Read its
+2. Run `outline {project}` with the selected range or files. Read its
    pieces and regroup the skeleton by meaning: a chapter is an idea, not a
    directory. Take `at` and `text` for key places from
    `outline {project, place: "path:from-to"}`; copy the line text it prints.
@@ -109,7 +134,7 @@ the user to message you when they are done, and on that message call
 
 ## The reviewer team
 
-After committing and before writing the spec, run `rules {project, json: true}`
+Before writing the spec, run `rules {project, json: true}`
 and read the effective `settings.reviewers.value`. In `always` mode every
 review needs a team. In `request` mode run one when the user asks. In `large`
 mode a team is required at the configured number of added plus removed lines
@@ -125,9 +150,12 @@ rule. The path rules match whole words in paths, ignoring case and using
 | Migrations | `migration`, `migrations` |
 | Security | `security`, `secret`, `secrets`, `permission`, `permissions`, `crypto` |
 
-`outline` reports the line and path rules and gives you the base and head
-commits. Include any risks you plan to name. `lint` confirms the requirement
-once it has the spec. Use the same commits for reviewers, lint and review.
+`outline` reports the line and path rules. Include any risks you plan to name.
+`lint` confirms the requirement once it has the spec. For a committed range
+use the same two commits for reviewers, lint and review. For a working tree,
+replace the head SHA in the prompt with the selected paths and version. Ask
+reviewers to compare those exact files with HEAD, including untracked files.
+Run outline again to make sure the version still matches.
 
 Start one fresh agent per configured role in your own system, in parallel
 where available. In Claude Code use Task/Agent with a fresh context and the
@@ -426,7 +454,14 @@ leave dismissed ones alone. Answer open questions in chat. A decision
 marked "NOT answered" gives you no consent. The result records each decision
 as `yes`, `no` or `null`, with the label the owner picked.
 
-If the owner returned the change, run this loop:
+After collecting the verdict, tell the owner what happened with
+`report {project, round, text, version, check}`. Use the version you checked.
+
+For a returned working tree, fix and check the files, run outline again for
+the updated selection, and open a fresh review. Identify what changed in
+the summary. Keep `task` unchanged and update the evidence.
+
+For a returned commit range, run this loop:
 
 1. Fix the code and commit. Recheck the change the way the owner will use it.
 2. Run `outline` on the new head. It lists the previous items and fills in

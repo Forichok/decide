@@ -39,7 +39,7 @@ body.visual-mode .toc { display: none; }
 .va-controls .btn, .va-side .btn { font-size: 13px; padding: 5px 10px; min-height: 32px; }
 .va-format .btn { color: var(--tx-mut); border-radius: 8px; background: transparent; }
 .va-format .btn:hover { color: var(--tx); }
-.va-format .btn[aria-pressed=true] { background: var(--surface-solid); box-shadow: var(--shadow-1); color: var(--tx); }
+.va-format .btn[aria-pressed=true] { background: var(--surface-solid); box-shadow: var(--shadow-1); color: var(--accent-tx); }
 .va-buttons:empty { display: none; }
 .va-buttons button[aria-pressed=true], .va-controls > .btn[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-tx); border-color: var(--accent-line); }
 .va-zoom { font-size: 13px; }
@@ -49,9 +49,9 @@ body.visual-mode .toc { display: none; }
 .va-compare { --pane-height: clamp(290px, 100dvh - 368px, 840px); display: grid; position: relative; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; --cut: 50%; }
 .va-compare.one, .va-compare.wipe { grid-template-columns: minmax(0, 1fr); }
 .va-side, .va-recheck-frame { min-width: 0; margin: 0; }
-.va-side figcaption { display: flex; font-size: 13px; font-weight: 620; color: var(--tx-mut); height: 25px; }
+.va-side figcaption { display: flex; font-size: 14px; font-weight: 610; color: var(--tx); letter-spacing: -.01em; min-height: 25px; }
 .va-side > .btn { margin-top: 6px; white-space: normal; }
-.va-scroll { max-height: var(--pane-height); overflow: auto; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); scrollbar-width: thin; }
+.va-scroll { max-height: var(--pane-height); overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--surface-3) 50%, var(--surface-solid)); scrollbar-width: thin; }
 .va-compare.editable img { cursor: crosshair; }
 .va-compare.marking .va-divider { pointer-events: none; opacity: 0; }
 .va-plane { position: relative; line-height: 0; }
@@ -209,4 +209,24 @@ body.visual-mode .toc { display: none; }
   .va-divider { height: 44px; margin-top: -10px; }
   .va-check, .va-mark-row { min-height: 44px; align-items: center; }
   .va-task .va-try summary { padding-block: 10px; }
+}
+
+/* The owner requests a check without entering the original field value. */
+.va-remark-check, .va-check-report, .va-check-result {
+  display: grid; gap: 5px; min-width: 0; justify-items: start; overflow-wrap: anywhere;
+}
+.va-remark-check { font-size: 14px; padding: 0 0 8px 18px; }
+.va-check-result { border-left: 3px solid var(--accent); padding: 6px 12px; }
+.va-remark-check .link-btn { padding: 8px 0; text-align: left; min-height: 36px; }
+.va-sample-fields { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+.va-sample-fields :is(input, select) {
+  font: inherit; color: var(--tx); background: var(--bg); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); padding: 8px 12px; min-height: 44px; max-width: 100%;
+}
+.va-sample-fields input { width: 7em; }
+.va-sample-fields select { flex: 1; }
+.va-sample { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .va-remark-check .link-btn { min-height: 44px; }
+  .va-check-box { display: block; }
 }

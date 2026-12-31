@@ -594,3 +594,196 @@ delayedSaveTest("a late save of a pin cannot erase the next pin draft", async ({
   await page.reload();
   await expect(page.locator("#va-remark")).toHaveValue("Next pin");
 });
+
+test("the owner orders a synthetic recheck from a mark and confirms the agent's report on the current build",async ({page})=>{
+  const input = structuredClone(spec);
+  input.tasks.length = 1;
+  input.task = "Save target for recheck";
+  const choices = await daemon.open({ title: "Save button", task: input.task,
+    questions: [{ id: "save", title: "Correct save button", type: "text" }] });
+  await daemon.must("POST", "/api/rounds/" + choices + "/submit", { answers: { save: { text: "Visible with a long name" } } });
+  const version = execFileSync("git", ["rev-parse", "feature"], { cwd: daemon.project, encoding: "utf8" }).trim();
+  input.outcomes = [{ decision: choices + "/save", target: "save", check: "Inspect button", version, status: "met", result: "Button is visible" }];
+  input.tasks[0].evidence[0].after.elements=[{role:"button",name:"Save preferences",x:0,y:0,w:.8,h:.75}];
+  const id=await open(page,input);
+  const card=page.locator('[data-task="save"]');
+  const outcome = page.locator(".task-flow .tf-row");
+  await card.locator(".va-try summary").click();
+  await card.locator(".va-try .va-toggle").click();
+  await expect(outcome).toBeHidden();
+  await card.locator(".va-controls").getByRole("button",{name:"Mark on the screenshot",exact:true}).click();
+  await card.locator(".va-evidence:visible [data-side=after] .va-plane").click({position:{x:50,y:60}});
+  const dialog=page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("The button is clipped for a long name.");
+  await dialog.getByRole("button",{name:"Save remark"}).click();
+  const pin=page.locator(".va-marks li").first();
+  await expect(pin).toContainText("button · Save preferences");
+  // A real press spans frames. In WebKit a focusable ancestor used to scroll
+  // the screenshot under the pointer before the button received mouseup.
+  const pageFocus = await page.evaluateHandle(() => {
+    const focus = [];
+    document.querySelector("main").addEventListener("focus", e => focus.push(e.target.tagName));
+    return focus;
+  });
+  await pin.getByRole("button", { name: "Request recheck" }).click({ delay: 200 });
+  expect(await pageFocus.jsonValue()).toEqual([]);
+  await expect(dialog.getByRole("combobox")).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await dialog.getByRole("combobox").selectOption("words");
+  await dialog.getByRole("spinbutton").fill("81");
+  await dialog.getByRole("button",{name:"Send request"}).click();
+  await expect(pin).toContainText("81 words");
+  await expect(outcome).toBeVisible();
+  const next=await daemon.next(id);
+  expect(next.kind).toBe("ask");
+  const {ask}=next.payload;
+  const build=(await daemon.round(id)).spec.range.head;
+  await daemon.ack(id,next.seq);
+  await daemon.explain(id,"save","Button is visible after save.",{askId:ask.id,recheck:{build,verdict:"pass",check:"sample-81"}});
+  await expect(pin).toContainText("Button is visible after save.");
+  await expect(outcome).toBeVisible();
+  await page.reload();
+  await expect(pin).toContainText(build.slice(0,8));
+  await page.setViewportSize({width:375,height:812});
+  await pin.getByRole("button",{name:"Confirm result"}).click();
+  await expect(pin).toContainText("Confirmed by you");
+  await expect(outcome).toBeHidden();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await verdict(page);
+  await page.locator(".va-verdict").getByRole("button",{name:"Accept changes",exact:true}).click();
+  await expect(page.locator(".va-result")).toBeVisible();
+  expect((await daemon.round(id)).result.marks[0].recheck.confirmed).toBe(true);
+});
+
+test("a Russian recheck names the marked control and matches the length to the unit", async ({ page }) => {
+  const input = structuredClone(spec);
+  input.tasks[0].evidence[0].after.elements = [
+    { role: "button", name: "Сохранить", x: 0, y: 0, w: 0.8, h: 0.75 },
+  ];
+  const id = await open(page, input);
+  await daemon.must("POST", "/api/rounds/" + id + "/visual", {
+    op: "mark", task: "save", evidence: "desktop", side: "after", x: 0.2, y: 0.4, text: "Длинное название",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(daemon.origin + "/?lang=ru#r=" + id);
+  const mark = page.locator(".va-marks li").first();
+  await mark.getByRole("button", { name: "Запросить проверку" }).click();
+  const dialog = page.getByRole("dialog");
+  const count = dialog.getByRole("spinbutton");
+  const unit = dialog.getByRole("combobox");
+  await count.fill("81");
+  await expect(unit.locator("option:checked")).toHaveText("слово", { timeout: 1500 });
+  await count.fill("22");
+  await expect(unit.locator("option:checked")).toHaveText("слова");
+  await unit.selectOption("characters");
+  await expect(unit.locator("option:checked")).toHaveText("символа");
+  await count.fill("11");
+  await expect(unit.locator("option:checked")).toHaveText("символов");
+  await count.fill("21");
+  await expect(unit.locator("option:checked")).toHaveText("символ");
+  await dialog.getByRole("button", { name: "Отправить запрос" }).click();
+  await expect(mark).toContainText("Кнопка · Сохранить");
+  await expect(mark).toContainText("21 символ");
+  const next = await daemon.next(id);
+  expect(next.payload.ask.recheck.element.role).toBe("button");
+  expect(next.payload.ask.recheck.sample).toEqual({ unit: "characters", count: 21 });
+  await daemon.ack(id, next.seq);
+});
+
+test("a visual outcome follows the owner's manual check without a reload", async ({ page }) => {
+  const input = structuredClone(spec);
+  input.tasks.length = 1;
+  input.task = "Preference screens";
+  const choices = await daemon.open({ title: "Preference copy", task: input.task,
+    questions: [{ id: "wording", title: "Save button", type: "text" }] });
+  await daemon.must("POST", "/api/rounds/" + choices + "/submit", { answers: { wording: { text: "Save preferences" } } });
+  const version = execFileSync("git", ["rev-parse", "feature"], { cwd: daemon.project, encoding: "utf8" }).trim();
+  input.outcomes = [{ decision: choices + "/wording", target: "save", check: "Inspect action", version, status: "met", result: "Updated label" }];
+  const id = await open(page, input);
+  const item = page.locator(".task-flow .tf-row");
+  await expect(item).toBeVisible();
+  const steps = page.locator(".va-task .va-try");
+  await steps.locator("summary").click();
+  const checked = steps.locator(".va-toggle");
+  await checked.click();
+  await expect(page.locator(".task-flow .tf-more .tf-row")).toHaveCount(1);
+  await expect(item).toBeHidden();
+  const group = page.locator(".task-flow .tf-more");
+  const summary = group.locator("summary");
+  await summary.click();
+  await expect(item).toBeVisible();
+  await item.getByRole("button").focus();
+  const focused = await page.evaluateHandle(() => document.activeElement);
+  await daemon.must("POST", "/api/rounds/" + id + "/visual", {
+    op: "mark", task: "save", evidence: "desktop", side: "after", x: .3, y: .3, text: "Check the crop on a narrow phone.",
+  });
+  await expect(page.locator(".va-marks")).toContainText("Check the crop on a narrow phone.");
+  expect(await focused.evaluate(el => el === document.activeElement)).toBe(true);
+  const decisions = page.locator(".va-decisions");
+  const reject = decisions.locator('[data-choice="reject"]');
+  await reject.click();
+  await expect(item.locator(".tf-result")).toHaveClass(/open/);
+  await reject.click();
+  await expect(group).toHaveAttribute("open", "");
+  await expect(item.locator(".tf-result")).toHaveClass(/met/);
+  await decisions.locator('[data-choice="conditional"]').click();
+  const field = page.locator("#va-condition");
+  await field.fill("Check the smaller breakpoints.");
+  await field.press("Control+Enter");
+  await expect(item.locator(".tf-result")).toHaveClass(/open/);
+  await decisions.locator('[data-choice="accept"]').click();
+  await expect(item.locator(".tf-result")).toHaveClass(/met/);
+  await checked.click();
+  await expect(item.locator(".tf-result")).toHaveClass(/open/);
+});
+
+test("a replaced decision updates an open visual check and its verdict without dropping remarks", async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const input = structuredClone(spec);
+  input.tasks.length = 1;
+  input.task = "Save label after revision";
+  const choices = await daemon.open({ title: "Save button", task: input.task,
+    questions: [{ id: "label", title: "Button label", type: "text" }] });
+  await daemon.must("POST", `/api/rounds/${choices}/submit`, { answers: { label: { text: "Save preferences" } } });
+  const version = execFileSync("git", ["rev-parse", "feature"], { cwd: daemon.project, encoding: "utf8" }).trim();
+  const decision = `${choices}/label`;
+  input.outcomes = [{ decision, target: "save", check: "Inspect button label", version, status: "met", result: "Updated label" }];
+  const id = await open(page, input);
+  await daemon.must("POST", `/api/rounds/${id}/visual`, {
+    op: "mark", task: "save", evidence: "desktop", side: "after", x: .3, y: .3, text: "Keep the button beside the field.",
+  });
+  await page.locator(".va-task .va-try summary").click();
+  await page.locator(".va-task .va-try .va-toggle").click();
+  const flow = page.locator(".task-flow");
+  await flow.locator(".tf-more summary").click();
+  await expect(flow.locator(".tf-result.met")).toContainText("Updated label");
+  const capture = await page.locator(".va-task .va-evidence:visible").elementHandle();
+  const confirmation = await context.newPage();
+  await confirmation.setViewportSize({ width: 375, height: 812 });
+  await confirmation.goto(page.url());
+  await verdict(confirmation);
+  const panel = confirmation.locator(".va-verdict");
+  const approve = panel.getByRole("button", { name: "Accept changes", exact: true });
+  await expect(approve).toBeEnabled();
+  const note = panel.locator("#va-note");
+  await note.fill("Use the new label in both layouts.");
+  await note.press("Shift+Home");
+
+  const revision = await daemon.must("POST", "/api/journal/revise", { project: daemon.project, decision });
+  await daemon.must("POST", `/api/rounds/${revision.id}/submit`, { answers: { label: { text: "Save email settings" } } });
+  await expect(flow.getByText(/decision.*changed/i)).toContainText("return");
+  await expect(flow.locator(".tf-result.met")).toHaveCount(0);
+  expect(await capture.evaluate(el => el.isConnected)).toBe(true);
+  await expect(panel.getByText(/decision.*changed/i)).toContainText("return");
+  await expect(approve).toBeDisabled();
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("Use the new label in both layouts.");
+  expect(await note.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([0, 34]);
+  expect(await confirmation.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(confirmation.locator("#toast.show")).toHaveCount(0);
+  await confirmation.screenshot({ path: testInfo.outputPath("visual-outdated.png"), animations: "disabled" });
+  await panel.getByRole("button", { name: "Return for changes", exact: true }).click();
+  await expect(confirmation.locator(".va-result")).toContainText("Keep the button beside the field.");
+  const { result } = await daemon.round(id);
+  expect(result).toMatchObject({ verdict: "return", note: "Use the new label in both layouts.", outdatedDecisions: [decision] });
+});

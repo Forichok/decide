@@ -59,7 +59,7 @@ details:not([open]) .chev { transform: rotate(-90deg); }
 .f-text { color: var(--tx-mut); }
 @media (max-width: 560px) { .explain-toggle, .facets { margin-left: 0; } }
 
-.q-body { margin-top: var(--space-5); display: grid; gap: var(--space-4); }
+.q-body { margin-top: 16px; display: grid; gap: 12px; }
 .q-content { display: contents; }
 .q-content > .media { margin-top: 0; }
 

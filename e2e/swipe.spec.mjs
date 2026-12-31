@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { startDecide, MOBILE } from "./helpers.mjs";
-import { until } from "./ui.mjs";
+import { dragTouch, until } from "./ui.mjs";
 
 let d;
 test.beforeAll(async () => {
@@ -45,6 +45,28 @@ test("the deck shows the front card with two sides and the recommended one marke
   await expect(front(page)).toContainText("Dark mode first?");
   await expect(front(page).locator(".sw-side")).toHaveCount(2);
   await expect(front(page).locator(".sw-side.rec")).toContainText("Ship dark");
+});
+
+test("without an explicit recommendation neither direction is visually preferred", async ({ page }) => {
+  const ordinary = deck().cards[1];
+  await open(page, {
+    issues: [{ id: "route", key: "P-42", title: "Duplicate saves" }],
+    cards: [ordinary, { ...ordinary, id: "focus", issueRefs: "route" }],
+  });
+  const appearance = controls => controls.evaluateAll(nodes => nodes.map(node => {
+    const { color, backgroundImage, backgroundColor, borderColor } = getComputedStyle(node);
+    return { color, backgroundImage, backgroundColor, borderColor };
+  }));
+  const neutral = async controls => {
+    await expect(controls).toHaveCount(2);
+    const [left, right] = await appearance(controls);
+    expect(right).toEqual(left);
+  };
+  await neutral(front(page).locator(".sw-side"));
+  await neutral(page.locator(".sw-key:is(.left,.right)"));
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveClass(/\bsw-focus\b/);
+  await neutral(front(page).locator(".sw-side"));
 });
 
 test("arrow keys answer: right, left and up (skip) move through the deck and reach the end screen", async ({ page }) => {
@@ -191,29 +213,21 @@ test.describe("touch gestures", () => {
     data.cards[2].body = Array.from({ length: 20 }, (_, i) => `Offline requirement ${i + 1}. The app should work without internet.`).join("\n\n");
     const id = await open(page, data);
     const cdp = await page.context().newCDPSession(page);
-    const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-    const swipe = async (dx, dy = 0, end = "touchEnd") => {
-      const box = await (dy ? front(page).locator(".sw-card-body") : front(page).getByRole("heading")).boundingBox();
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      await touch("touchStart", [{ x, y }]);
-      for (const step of [0.25, 0.5, 0.75, 1]) await touch("touchMove", [{ x: x + dx * step, y: y + dy * step }]);
-      await touch(end, []);
-    };
-    await swipe(120, 0, "touchCancel");
+    const heading = front(page).getByRole("heading");
+    await dragTouch(cdp, heading, 120, 0, "touchCancel");
     await expect(front(page)).toHaveAttribute("data-card", "c1");
     await expect(front(page)).not.toHaveClass(/dragging|fly-/);
     expect((await d.round(id)).swipe.answers).toEqual({});
 
     // Measure the heading once the cancelled drag has sprung back.
     await expect(front(page)).toHaveCSS("transform", "none");
-    await swipe(120);
+    await dragTouch(cdp, heading, 120);
     await expect(front(page)).toHaveAttribute("data-card", "c2");
-    await swipe(-120);
+    await dragTouch(cdp, heading, -120);
     await expect(front(page)).toHaveAttribute("data-card", "c3");
 
     const scrollBody = front(page).locator(".sw-card-body");
-    await swipe(0, -135);
+    await dragTouch(cdp, scrollBody, 0, -135);
     await expect.poll(() => scrollBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(30);
     await expect(front(page)).toHaveAttribute("data-card", "c3");
     await expect.poll(async () => Object.fromEntries(Object.entries((await d.round(id)).swipe.answers).map(([card, a]) => [card, a.side])))
@@ -621,4 +635,254 @@ interceptedSaveTest("a failed Back keeps the round open when Finish is already w
   release();
   await expect(front(page)).toHaveAttribute("data-card", "c2");
   expect((await d.round(id)).status).toBe("pending");
+});
+test("on a Russian phone, finishing a reopened own answer requires an explicit draft choice", async ({ page }, testInfo) => {
+  await page.setViewportSize(MOBILE);
+  const id = await d.open(deck(), { mode: "swipe" });
+  await page.goto(`${d.origin}/?lang=ru#r=${id}`);
+  await expect(front(page)).toHaveAttribute("data-card", "c1");
+  await page.keyboard.press("Enter");
+  const own = front(page).getByRole("textbox", { name: "свой ответ" });
+  await own.fill("Тёмная тема во втором релизе.");
+  await front(page).getByRole("button", { name: "Ответить", exact: true }).click();
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c3");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator(".sw-end")).toBeVisible();
+  await page.getByRole("button", { name: /История ответов/ }).click();
+  await page.getByRole("dialog", { name: "История ответов" }).getByRole("button", { name: /Dark mode first/ }).click();
+  const draft = "Тёмная тема в первом релизе.";
+  await own.fill(draft);
+  await page.keyboard.press("Control+Enter");
+  const confirm = page.getByRole("dialog", { name: "Завершить опрос?" });
+  await expect(confirm.getByRole("heading", { name: "Несохранённый ответ" })).toBeVisible();
+  await expect(confirm).toContainText(draft);
+  await expect(confirm.getByRole("button", { name: "Завершить", exact: true })).toHaveCount(0);
+  await expect(confirm.getByRole("heading", { name: "Завершить опрос?" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Meta+Enter");
+  await page.keyboard.press("Shift+Tab");
+  await expect(confirm.getByRole("button", { name: "Продолжить", exact: true })).toBeFocused();
+  expect((await d.round(id)).swipe.answers.c1.text).toBe("Тёмная тема во втором релизе.");
+  await confirm.getByRole("button", { name: "Вернуться к черновику" }).click();
+  await expect(own).toBeFocused();
+  await expect(own).toHaveValue(draft);
+
+  await page.getByRole("button", { name: /Хватит, собрать бриф/ }).click();
+  await confirm.getByRole("button", { name: "Сохранить ответ" }).click();
+  const decisions = confirm.getByRole("region", { name: "Решения" });
+  const skipped = confirm.getByRole("region", { name: "Пропущено · 1" });
+  await expect(confirm).toContainText("Отвечено 2.");
+  await expect(decisions.getByRole("listitem")).toHaveCount(2);
+  await expect(decisions).toContainText(draft);
+  await expect(skipped.getByRole("listitem")).toHaveText("Offline support?");
+  expect(await confirm.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(MOBILE.width);
+  const submit = confirm.getByRole("button", { name: "Завершить", exact: true });
+  await expect(submit).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath("swipe-review-mobile.png"), animations: "disabled" });
+  await submit.click();
+  const receipt = page.locator(".done-view");
+  await expect(receipt).toContainText(draft);
+  const result = (await d.round(id)).result;
+  expect(result.answers.c1).toMatchObject({ side: "own", label: draft });
+  expect(result.answers.c3).toMatchObject({ side: "skip" });
+});
+
+test("keeping the previous answer previews it and preserves the draft if the user goes back", async ({ page }) => {
+  const id = await open(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await page.getByRole("button", { name: /Review answers/ }).click();
+  await page.getByRole("dialog", { name: "Review answers" }).getByRole("button", { name: /Dark mode first/ }).click();
+  await page.keyboard.press("Enter");
+  const own = front(page).getByRole("textbox", { name: "own answer" });
+  await own.fill("Keep my custom theme draft.");
+  const stop = page.getByRole("button", { name: /Enough, build the brief/ });
+  await stop.click();
+  const review = page.getByRole("dialog", { name: "Finish the interview?" });
+  await review.getByRole("button", { name: "Keep previous answer" }).click();
+  await expect(review.getByRole("region", { name: "Decisions" })).toContainText("Ship dark");
+  await review.getByRole("button", { name: "Keep going" }).click();
+  await expect(stop).toBeFocused();
+  await expect(own).toHaveValue("Keep my custom theme draft.");
+  await stop.click();
+  await review.getByRole("button", { name: "Keep previous answer" }).click();
+  await review.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(page.locator(".done-view")).toContainText("Ship dark");
+  expect((await d.round(id)).result.answers.c1).toMatchObject({ side: "right", label: "Ship dark" });
+});
+
+test("the agent's Finish banner and end card both open review before sending", async ({ page }) => {
+  const id = await open(page, { cards: deck().cards.slice(0, 1) });
+  await d.push(id, { done: true });
+  await page.locator(".sw-banner").getByRole("button", { name: "Finish" }).click();
+  const review = page.getByRole("dialog", { name: "Finish the interview?" });
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowRight");
+  const end = page.locator(".sw-end");
+  await expect(end).toBeVisible();
+  await end.getByRole("button", { name: "Finish" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(review.getByRole("region", { name: "Decisions" })).toContainText("Ship dark");
+  expect((await d.round(id)).status).toBe("pending");
+});
+
+interceptedSaveTest("a failed draft save can be retried without losing what was typed", async ({ page }) => {
+  const id = await open(page);
+  const own = front(page).getByRole("textbox", { name: "own answer" });
+  await page.keyboard.press("Enter");
+  await own.fill("Let the system choose the theme.");
+  await page.route(`**/api/rounds/${id}/swipe`, (route) => route.abort(), { times: 1 });
+  await page.getByRole("button", { name: /Enough, build the brief/ }).click();
+  const review = page.getByRole("dialog", { name: "Finish the interview?" });
+  await review.getByRole("button", { name: "Save answer" }).click();
+  await expect(review.getByRole("status")).toHaveText("Couldn’t save. Try again.");
+  await expect(review).toContainText("Let the system choose the theme.");
+  expect((await d.round(id)).swipe.answers).toEqual({});
+  await review.getByRole("button", { name: "Save answer" }).click();
+  await expect(review.getByRole("region", { name: "Decisions" })).toContainText("Let the system choose the theme.");
+  expect((await d.round(id)).swipe.answers.c1.text).toBe("Let the system choose the theme.");
+});
+
+interceptedSaveTest("a concurrent answer after preview verification requires another review and keeps the note", async ({ page }) => {
+  const id = await open(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await page.keyboard.press("Escape");
+  const review = page.getByRole("dialog", { name: "Finish the interview?" });
+  await review.getByRole("textbox", { name: "Add a note" }).fill("Keep this note on a retry.");
+  await page.route(`**/api/rounds/${id}/submit`, async (route) => {
+    await d.must("POST", `/api/rounds/${id}/swipe`, { card: "c1", side: "left" });
+    await route.continue();
+  }, { times: 1 });
+  await review.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(review.getByRole("status")).toHaveText("The interview changed. Check the preview again.");
+  await expect(review.getByRole("region", { name: "Decisions" })).toContainText("Light only");
+  await expect(review.getByRole("textbox", { name: "Add a note" })).toHaveValue("Keep this note on a retry.");
+  expect((await d.round(id)).status).toBe("pending");
+  await review.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(page.locator(".done-view")).toContainText("Keep this note on a retry.");
+  expect((await d.round(id)).result.answers.c1.label).toBe("Light only");
+});
+
+for (const changed of ["brief", "goal"]) {
+  interceptedSaveTest(`a changed ${changed} during Finish needs a second confirmation on a phone`, async ({ page }, testInfo) => {
+    await page.setViewportSize(MOBILE);
+    const brief = [
+      { kind: "decision", text: "Do not publish." },
+      { kind: "risk", text: "The test data might be visible." },
+      { kind: "problem", text: "There is no sign-off." },
+      { kind: "open", text: "Who owns the review?" },
+      { kind: "note", text: "Use the test environment." },
+    ];
+    const goal = "Plan a private test.";
+    const id = await open(page, { goal, brief });
+    await page.keyboard.press("ArrowRight");
+    await expect(front(page)).toHaveAttribute("data-card", "c2");
+    await page.getByRole("button", { name: /Review answers/ }).click();
+    await page.getByRole("dialog", { name: "Review answers" }).getByRole("button", { name: /Dark mode first/ }).click();
+    await page.keyboard.press("Enter");
+    const own = front(page).getByRole("textbox", { name: "own answer" });
+    await own.fill("Wait until the launch review.");
+    await page.getByRole("button", { name: /Enough, build the brief/ }).click();
+    const review = page.getByRole("dialog", { name: "Finish the interview?" });
+    await review.getByRole("button", { name: "Keep previous answer" }).click();
+    const note = review.getByRole("textbox", { name: "Add a note" });
+    await note.fill("Keep the pilot small.");
+
+    const updatedBrief = changed === "brief" ? [{ kind: "decision", text: "Publish immediately." }, ...brief.slice(1)] : brief;
+    const updatedGoal = changed === "goal" ? "Prepare a public rollout." : goal;
+    await page.route(`**/api/rounds/${id}`, async (route) => {
+      await d.push(id, changed === "brief" ? { brief: updatedBrief } : { goal: updatedGoal });
+      await route.continue();
+    }, { times: 1 });
+    const finish = review.getByRole("button", { name: "Finish", exact: true });
+    await finish.click();
+    const revision = review.getByRole("status").filter({ hasText: "The interview changed. Check the preview again." });
+    await expect(revision.or(page.locator(".done-view")).first()).toBeVisible();
+    expect(await d.round(id), "updated brief must not be sent on the first click").toMatchObject({ status: "pending" });
+    await expect(revision).toBeVisible();
+
+    const finalBrief = review.getByRole("region", { name: "Brief" });
+    await expect(finalBrief).toContainText(updatedGoal);
+    for (const { text } of updatedBrief) await expect(finalBrief).toContainText(text);
+    if (changed === "brief") await expect(finalBrief).not.toContainText(brief[0].text);
+    if (changed === "goal") await expect(finalBrief).not.toContainText(goal);
+    await expect(note).toHaveValue("Keep the pilot small.");
+    await expect(review.getByRole("region", { name: "Decisions", exact: true })).toContainText("Ship dark");
+    expect(await review.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (changed === "brief") {
+      await page.screenshot({ path: testInfo.outputPath("updated-brief-mobile.png"), animations: "disabled" });
+    }
+    await review.getByRole("button", { name: "Keep going" }).click();
+    await expect(own).toHaveValue("Wait until the launch review.");
+
+    await page.getByRole("button", { name: /Enough, build the brief/ }).click();
+    await review.getByRole("button", { name: "Keep previous answer" }).click();
+    await expect(note).toHaveValue("Keep the pilot small.");
+    await finish.click();
+    await expect(page.locator(".done-view")).toContainText(updatedBrief[0].text);
+    const { result } = await d.round(id);
+    expect(result).toMatchObject({ goal: updatedGoal, brief: updatedBrief, note: "Keep the pilot small.", answers: { c1: { side: "right", label: "Ship dark" } } });
+  });
+}
+
+test("the Swipe finish preview omits empty sections without printing placeholders", async ({ page }) => {
+  await page.setViewportSize(MOBILE);
+  await open(page, { goal: "", brief: [] });
+  const preview = page.locator(".sw-finish-preview");
+  const check = async (count) => {
+    await page.keyboard.press("Control+Enter");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator("section")).toHaveCount(count);
+    expect(await preview.innerText()).not.toMatch(/null|undefined/);
+    await page.getByRole("button", { name: "Keep going" }).click();
+  };
+  await check(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(front(page)).toHaveAttribute("data-card", "c2");
+  await check(1);
+  await page.keyboard.press("ArrowUp");
+  await expect(front(page)).toHaveAttribute("data-card", "c3");
+  await check(2);
+});
+
+test("a brief update in the open review asks the reader to review it again", async ({ page }) => {
+  await page.setViewportSize(MOBILE);
+  const id = await d.open(deck({ brief: [{ kind: "risk", text: "Staging could be public." }] }), { mode: "swipe" });
+  await page.goto(`${d.origin}/?lang=ru#r=${id}`);
+  await expect(front(page)).toBeVisible();
+  await page.getByRole("button", { name: /Хватит, собрать бриф/ }).click();
+  const review = page.getByRole("dialog", { name: "Завершить опрос?" });
+  const brief = review.getByRole("region", { name: "Бриф", exact: true });
+  await expect(brief).toContainText("Staging could be public.");
+  const finish = review.getByRole("button", { name: "Завершить", exact: true });
+  await finish.focus();
+  await d.push(id, { brief: [{ kind: "risk", text: "Production could be public." }] });
+  const update = review.getByRole("button", { name: "Проверить обновлённый бриф" });
+  await expect(update).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(brief).toContainText("Production could be public.");
+  await expect(brief.getByText("Цель")).toBeVisible();
+  await expect(review.getByRole("heading", { name: "Завершить опрос?" })).toBeFocused();
+  expect((await d.round(id)).status).toBe("pending");
+  await finish.click();
+  await expect(page.locator(".done-view")).toContainText("Production could be public.");
+});
+
+test("the Swipe API refuses a stale completion or draft save and accepts the current sequence", async () => {
+  const id = await d.open(deck(), { mode: "swipe" });
+  const round = `/api/rounds/${id}`;
+  const { seq } = await d.round(id);
+  await d.must("POST", `${round}/swipe`, { card: "c1", side: "left" });
+  const save = await d.call("POST", `${round}/swipe`, { card: "c1", side: "own", text: "Stale draft.", swipeSeq: seq });
+  const finish = await d.call("POST", `${round}/submit`, { swipeSeq: seq });
+  for (const response of [save, finish]) expect(response).toMatchObject({ status: 409, data: { swipeChanged: true } });
+  const latest = await d.round(id);
+  expect(latest.status).toBe("pending");
+  expect(latest.swipe.answers.c1.side).toBe("left");
+  const result = await d.must("POST", `${round}/submit`, { swipeSeq: latest.seq });
+  expect(result.result.answers.c1).toMatchObject({ side: "left", label: "Light only" });
 });

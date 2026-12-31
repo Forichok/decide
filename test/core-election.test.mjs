@@ -223,7 +223,7 @@ test("three servers started at once: one serves, two resolve null", async (t) =>
   assert.equal(pids.find((p) => p.pid === info.pid).exited, null);
   const pong = await ping(info.port);
   assert.equal(pong.home, h);
-  assert.deepEqual([pong.ok, pong.app, pong.protocol, pong.version, pong.pid], [true, "decide", PROTOCOL, "3.5.3", info.pid]);
+  assert.deepEqual([pong.ok, pong.app, pong.protocol, pong.version, pong.pid], [true, "decide", PROTOCOL, "3.6.0", info.pid]);
 });
 
 test("a second home gets its own port and its own server", async (t) => {
@@ -292,7 +292,7 @@ test("daemon.json is mode 0600 and carries a token", async (t) => {
   const { home: h, server } = await serving(t);
   const info = readInfo(h);
   assert.match(info.token, /^[0-9a-f]{32,}$/);
-  assert.deepEqual([info.pid, info.port, info.protocol, info.version, info.home], [server.pid, server.port, PROTOCOL, "3.5.3", h]);
+  assert.deepEqual([info.pid, info.port, info.protocol, info.version, info.home], [server.pid, server.port, PROTOCOL, "3.6.0", h]);
   assert.ok(Number.isFinite(info.startedAt));
   if (process.platform !== "win32") assert.equal(statSync(path.join(h, "daemon.json")).mode & 0o777, 0o600);
 });
@@ -652,6 +652,9 @@ test("a slow server that dies while a rival waits for it: the rival takes over",
   // By now the rival has found the first server busy and waits for it; then the first one dies.
   await sleep(3_500);
   first.child.kill("SIGKILL");
+  // Keep the parent from reaping the child immediately. Its socket can close
+  // while the PID in the fresh lock still looks alive to the rival.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
   await exitOf(first.child);
   const rival = await second;
   assert.equal(rival.exited, null, rival.output.stdout + rival.output.stderr);

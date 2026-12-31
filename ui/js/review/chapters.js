@@ -2,7 +2,7 @@
 // A chapter's hunks are fetched when it scrolls near the screen, a folded group's when it is opened.
 
 import { issueCards } from "../issues/index.js";
-import { h, icon } from "../dom.js";
+import { h, icon, setLabel } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
 import { reviewPieces } from "../net.js";
@@ -151,7 +151,7 @@ export function createChapters(s) {
         paintOpenCount(card.badges.querySelector(".cr-open-findings"), findings.get(`ch:${id}`));
         card.el.classList.toggle("read", read);
         card.num.textContent = read ? "✓" : card.index + 1;
-        card.read.textContent = read ? t("cr.readDone") : t("cr.readMark");
+        setLabel(card.read, read ? t("cr.readDone") : t("cr.readMark"));
         card.read.classList.toggle("cr-read-on", read);
         card.read.setAttribute("aria-pressed", String(read));
       }

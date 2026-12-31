@@ -4,6 +4,7 @@
 import { issueCards } from "./issues/index.js";
 import { roundThreadButton } from "./round-thread.js";
 import { roundActions } from "./actions.js";
+import { recordText } from "./record-text.js";
 import { h, icon } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import { md, mdInline } from "./md.js";
@@ -24,13 +25,16 @@ export function renderHeader(spec, env) {
     spec.sections.length && [t("meta.sections", spec.sections.length)],
     high && [t("meta.high", high), ".warn"],
   ].filter(Boolean);
-  const actions = env.pending && !env.offline && env.currentId && !spec.swipe ? roundActions(env.currentId, spec.estimateMin) : null;
+  const linked = spec.questions.some(q => q.amends || q.plan?.previous);
+  const actions = env.pending && !env.offline && env.currentId && !spec.swipe && !linked ? roundActions(env.currentId, spec.estimateMin) : null;
   const header = h(
     "header.top.question-top",
     {},
     eyebrow(env),
     roundTabs(env),
-    h("h1.title", {}, spec.title),
+    env.planOnly ? h("div.plan-title", {},
+      spec.task && spec.task !== spec.title && [h("span", {}, spec.task), h("span", { html: icon("right") })],
+      h("h1.title", {}, spec.title)) : h("h1.title", {}, spec.title),
     h("div.meta-row", {}, meta.map(([text, cls = ""]) => h(`span.chip.static${cls}`, {}, text)),
       actions),
     !env.offline && presenceNote(env.listening !== false),
@@ -46,7 +50,7 @@ export function renderHeader(spec, env) {
       ),
     spec.context && h("details.panel.context", {}, h("summary", {}, h("div.panel-h", { html: `${icon("chevron", "chev")}${t("context")}` })), h("div.rich", { html: md(spec.context, g) })),
     issueCards(spec),
-    journalPanel(),
+    !(env.planOnly && spec.task) && journalPanel({ project: env.project }),
   );
   const estimate = header.querySelector(".estimate");
   header.setEstimate = (minutes) => {
@@ -97,11 +101,11 @@ const LOGO = `<svg viewBox="0 0 64 64"><circle cx="27" cy="40" r="17" fill="curr
 export function eyebrow(env) {
   return h(
     "div.eyebrow",
-    {},
+    { class: [!env.offline && env.currentId && "with-thread", env.inbox?.count >= 2 && "with-rounds"].filter(Boolean).join(" ") },
     h("a.brand", { href: REPO, ...out, title: t("brand.title") }, h("span.logo", { "aria-hidden": "true", html: LOGO }), h("span", {}, "decide")),
     h("span.conn", { title: t("conn") }),
     h("span.spacer"),
-    env.inbox && h("button.chip.ghost.inbox-btn", { type: "button", hidden: env.inbox.count < 2, "aria-label": t("inbox.open"), onclick: env.inbox.toggle },
+    env.inbox && h("button.chip.ghost.inbox-btn", { type: "button", hidden: env.inbox.count < 2, "aria-label": t("inbox.open"), "aria-controls": "rail", "aria-haspopup": "dialog", onclick: env.inbox.toggle },
       h("span.inbox-label", {}, t("inbox.button", env.inbox.count)), h("span.inbox-icon", { html: icon("rounds"), "aria-hidden": "true" },
         h("span.inbox-number", {}, String(env.inbox.count)))),
     env.journal && h("button.icon-btn.jr-btn", { type: "button", title: t("journal.open"), "aria-label": t("journal.open"), html: icon("history"), onclick: env.journal }),
@@ -130,7 +134,7 @@ export function roundTabs(env) {
 }
 
 // Answered rounds of this project, newest first, minus the one on screen; hidden while empty.
-export function journalPanel({ open = false, skip = null } = {}) {
+export function journalPanel({ open = false, skip = null, project } = {}) {
   const list = h("div.jr-list");
   const search = h("input.jr-search", { type: "search", placeholder: t("journal.search"), "aria-label": t("journal.searchLabel") });
   const head = h("div.panel-h", { html: `${icon("history")}${t("journal.title")}` });
@@ -144,7 +148,7 @@ export function journalPanel({ open = false, skip = null } = {}) {
   async function load() {
     const q = search.value.trim();
     try {
-      const entries = (await getJournal(q)).entries.filter((e) => e.round !== skip);
+      const entries = (await getJournal(q, 30, { project, status: "live" })).entries.filter((e) => e.round !== skip);
       if (!q) {
         box.hidden = !entries.length;
         head.innerHTML = `${icon("history")}${t("journal.title")} · ${entries.length >= 30 ? "30+" : entries.length}`;
@@ -163,7 +167,9 @@ function journalItem(item) {
     "div.hist-item",
     {},
     h("div.hist-title", {}, item.title, h("span.hist-when", {}, when(item.at))),
-    item.digest && h("pre.hist-digest", {}, item.digest),
+    item.records?.some(r => r.plan || r.value)
+      ? item.records.map(r => h("div.hist-answer", {}, h("b", {}, r.title), " · ", recordText(r, t)))
+      : item.digest && h("pre.hist-digest", {}, item.digest),
   );
 }
 

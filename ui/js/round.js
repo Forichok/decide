@@ -9,6 +9,7 @@ import { issueCards } from "./issues/index.js";
 import { renderMedia } from "./media.js";
 import { hasQuick, quickEdits } from "./quick.js";
 import { questionFinder } from "./jump.js";
+import { taskFlow } from "./task-flow.js";
 import { taskPanel } from "./brief.js";
 import { renderQuestion, syncQuestion } from "./question.js";
 import { noteArea, paintFiles } from "./extras.js";
@@ -24,6 +25,21 @@ const MAX_UPLOAD = 24 * 1024 * 1024;
 
 // Where the reader was on this round (sessionStorage: survives a reload of this tab, nothing else).
 const SCROLL_KEY = (id) => `decide-scroll:${id}`;
+
+// A live ask already travels in its own event. Attaching an "explain"
+// flag to a plan or amendment would either discard an unfinished edit or
+// give the agent and the journal conflicting decisions. Ask for a fresh
+// confirmation while preserving all proposed changes.
+function afterQuestion(q, a) {
+  if (q.type === "plan" && a.planAction) {
+    const edits = a.edits || [];
+    a.planDraft = edits.length ? { edits, entry: null } : null;
+    a.edits = [];
+    a.planAction = null;
+    a.touched = false;
+  }
+  a.flag = q.type === "plan" || q.amends ? null : "explain";
+}
 
 // env.store: the page's store (store.js). Answers, notes and flags are saved one question at a time through
 // it; the round-level part (closing comment, its files, time spent) is the round's draft.
@@ -54,6 +70,10 @@ export function mountRound(data, env) {
     s.ui.ask.add(qid);
   }
   const live = Boolean(round.live);
+  if (live) for (const q of spec.questions) {
+    if ((q.type === "plan" || q.amends) && answers[q.id].flag === "explain")
+      afterQuestion(q, answers[q.id]);
+  }
   const sendingAsks = new Set();
   // Nothing on this view lives only in page memory: what is typed is saved, and the store holds a reload
   // until it is on disk. This replaces the holder of the view before (a swipe round's).
@@ -205,7 +225,10 @@ export function mountRound(data, env) {
         return s.ui.ask.has(qid) ? ctx.closeAsk(qid) : ctx.ask(qid);
       }
       const next = a.flag === flag ? null : flag;
-      if (next === "explain") s.ui.note.add(qid);
+      if (next === "explain") {
+        s.ui.note.add(qid);
+        afterQuestion(qById.get(qid), a);
+      }
       ctx.set(qid, { flag: next });
       if (next === "explain") focusIn(qid, ".note-wrap textarea");
     },
@@ -244,7 +267,7 @@ export function mountRound(data, env) {
         // Asking for detail must not undo an explicit skip, delegation or deferral.
         const pending = ctx.dialog.some((d) => d.qid === qid && !d.reply);
         if (pending && !answers[qid].flag) {
-          answers[qid].flag = "explain";
+          afterQuestion(qById.get(qid), answers[qid]);
           persist(qid);
         }
         syncAll();
@@ -434,6 +457,15 @@ export function mountRound(data, env) {
     const bar = $("#bar");
     syncProgress(active, answers, tracker?.get(), env.go, st.forced);
     bar.classList.toggle("complete", left === 0);
+    const singlePlan = active.questions.length === 1 && active.questions[0].type === "plan";
+    document.body.classList.toggle("plan-mode", singlePlan);
+    const action = $(".bar-done", bar);
+    if (action) {
+      const editing = singlePlan && answers[active.questions[0].id]?.planDraft?.entry;
+      const caption = !singlePlan ? t("bar.done") : !left ? t("plan.toSend") : t(editing ? "plan.toEdit" : "plan.toConfirm");
+      if (action.firstChild?.nodeType === 3) action.firstChild.nodeValue = caption;
+      action.title = singlePlan ? caption : t("bar.doneTitle");
+    }
     document.title = `${left ? `(${left}) ` : "✓ "}${spec.title} — decide`;
   }
 
@@ -521,12 +553,22 @@ export function mountRound(data, env) {
     commentFilesBox,
   );
   panel = briefOf()?.length ? taskPanel(spec, briefOf()) : null;
-  const header = renderHeader(spec, { ...env, answers, live, listening: round.listening });
-  main.replaceChildren(header, ...(panel ? [panel.el] : []), ...blocks, final, credit());
+  const planOnly = spec.questions.length === 1 && spec.questions[0].type === "plan";
+  const header = renderHeader(spec, { ...env, planOnly, answers, live, listening: round.listening });
+  const flow = taskFlow(round);
+  const notes = planOnly ? h("details.plan-comment-box", { open: Boolean(s.comment || s.commentFiles.length) },
+    h("summary", {}, h("span", { html: icon("plus") }), t("plan.attachments")), final) : final;
+  main.replaceChildren(header, ...(flow ? [flow] : []), ...(panel ? [panel.el] : []), ...blocks, notes, credit());
   paintComment();
   document.body.classList.toggle("no-toc", spec.questions.length < 4);
   renderToc(spec, env.go);
   renderBar(env, openCheck, finder.open);
+  const pickText = () => {
+    const node = document.getSelection()?.anchorNode;
+    const element = node?.nodeType === 1 ? node : node?.parentElement;
+    element?.closest(".plan-reading")?.readSelection?.();
+  };
+  if (spec.questions.some(q => q.type === "plan")) document.addEventListener("selectionchange", pickText);
   const stopStatus = showSaving(store);
   tracker = trackCurrent(onCurrent);
   syncAll();
@@ -553,6 +595,23 @@ export function mountRound(data, env) {
     submit: (payload) => reporter.settle(() => submitRound(round.id, payload)),
     find: finder.open,
     focusPendingEdit() {
+      for (const q of spec.questions) {
+        if (q.type !== "plan" && !q.amends) continue;
+        const el = card(q.id);
+        if (!el || el.hidden || el.classList.contains("st-ghost")) continue;
+        if (sendingAsks.has(q.id)) return true;
+        const pending = el.querySelector(".ask-input");
+        if (pending?.value.trim()) {
+          pending.focus();
+          pending.scrollIntoView({ block: "center" });
+          toast(t("plan.askDraft"));
+          return true;
+        }
+      }
+      const single = document.body.classList.contains("plan-mode");
+      for (const plan of $$(".card:not([hidden]):not(.st-ghost) .plan", main)) {
+        if (plan.focusPending?.(single)) return true;
+      }
       const input = $(".card:not([hidden]):not(.st-ghost) .quick-panel[data-dirty]:not([hidden]) .quick-input", main);
       if (!input) return false;
       input.focus({ preventScroll: true });
@@ -591,6 +650,8 @@ export function mountRound(data, env) {
     openCheck,
     // settled: the round has its result, so the server takes no more "seen" marks for it
     stop: ({ settled = false } = {}) => {
+      document.removeEventListener("selectionchange", pickText);
+      document.body.classList.remove("plan-mode");
       tracker.stop();
       unsubscribe();
       stopStatus();

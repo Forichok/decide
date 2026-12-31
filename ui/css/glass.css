@@ -1,8 +1,5 @@
-/* glass.css — the one material. A translucent surface with a soft edge, a
-   top-edge highlight and layered shadows, over a quiet colour field.
-   Used on floating chrome (header strip, footer bar, popovers, dialogs) and on
-   cards at rest. Anything that shows a mockup, screenshot or code is solid
-   inside the card. Fallbacks at the bottom turn it into plain surfaces. */
+/* Floating controls use translucent glass. Text, code and screenshots
+   stay on opaque surfaces independent of the content behind them. */
 
 /* the colour field behind the page */
 body::before {
@@ -11,6 +8,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  opacity: .48;
   background:
     radial-gradient(900px 560px at 88% -6%, var(--field-1), transparent 70%),
     radial-gradient(760px 520px at -6% 28%, var(--field-2), transparent 70%),
@@ -18,13 +16,10 @@ body::before {
 }
 
 .glass,
-.card,
 .bar,
-.panel,
 .modal,
 .round-tab[aria-selected="true"],
 .eyebrow-glass,
-.done-card,
 .pv-note {
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -33,9 +28,18 @@ body::before {
   box-shadow: inset 0 1px 0 var(--glass-hl), var(--glass-shadow);
 }
 
-/* floating pieces are a little more opaque so text stays readable over content */
-.bar {
+.card, .cr-card, .done-card, .panel {
+  background: var(--surface-solid);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.bar, .cr-bar, .va-bar {
   background: var(--glass-bg-strong);
+  border-color: var(--line);
+  box-shadow: var(--shadow-2);
 }
 /* a dialog is read, not looked through: solid, so its sticky action row is one surface with its body */
 .modal {
@@ -44,7 +48,7 @@ body::before {
   backdrop-filter: none;
 }
 
-/* inside a glass card, media and code are solid */
+/* Inside a card, media and code share the reading surface. */
 .card :is(.preview, .code, .chart, .table-wrap, .diagram, .compare, .diffbox, .html-block, .md-table, .shot-btn, .video video) {
   background: var(--surface-solid);
   -webkit-backdrop-filter: none;

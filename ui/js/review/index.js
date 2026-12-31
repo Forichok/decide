@@ -6,12 +6,14 @@
 // The parts: overview.js (title, overview, rail, bar), chapters.js (cards and folded groups, loaded
 // as they come near), hunk.js (one piece: lines, notes, the box). They share the state `s` made here.
 
-import { h, $, iconEl } from "../dom.js";
+import { workingScope } from "./working-scope.js";
+import { liveTaskFlow, outdatedVerdictNotice } from "../task-flow.js";
+import { h, $, iconEl, setLabel } from "../dom.js";
 import { t } from "../i18n.js";
 import { eyebrow } from "../header.js";
 import { modalOpen, openModal, toast } from "../overlays.js";
 import { play, slideSelection } from "../motion.js";
-import { getRound, holdReload, reviewAsk, reviewComment, reviewRead, reviewUncomment, submitRound } from "../net.js";
+import { getRound, holdReload, onEvent, reviewAsk, reviewComment, reviewRead, reviewUncomment, submitRound } from "../net.js";
 import { renderRoute } from "./route.js";
 import { createChapters } from "./chapters.js";
 import { trackCoverage, showFiles, coverageWarning } from "./coverage.js";
@@ -57,6 +59,8 @@ export function mountReview(round, env) {
   const saving = new Map();
   const resolving = new Map();
   const answering = new Map();
+  let outdated = Boolean(round.flow?.outdated?.length);
+  let refreshVerdict;
   s.isAnswerSaving = (chapter, at) => answering.has(`${chapter}:${at}`);
   s.isResolutionSaving = (ref) => resolving.has(ref);
   const resolutionsByHunk = new Map();
@@ -137,7 +141,7 @@ export function mountReview(round, env) {
   // the change goes back; the reader may still pick another.
   s.suggested = () => {
     const n = s.counts();
-    if (n.fix || blockingFindings(s).length || s.checks().failed) return "return";
+    if (outdated || n.fix || blockingFindings(s).length || s.checks().failed) return "return";
     return n.nit ? "nits" : "approve";
   };
   s.checks = () => ({ failed: s.spec.checks.filter((c) => checkState(c) === "failed").length, missing: s.spec.checks.filter((c) => checkState(c) === "missing").length, total: s.spec.checks.length });
@@ -208,6 +212,13 @@ export function mountReview(round, env) {
   narrow.addEventListener("change", moveRail);
   moveRail();
   const overview = renderOverview(s);
+  const task = liveTaskFlow(round, (id, o) => o.place >= 0 ? s.goPlace(id, o.place) : s.go("ch:" + id), () => {
+    outdated = task.outdated;
+    bar.paint();
+    refreshVerdict?.();
+  });
+  if (s.rv.snapshot.workingTree) overview.prepend(workingScope(s, () => env.switchTo(round.id)));
+  if (task.el) overview.prepend(task.el);
   overview.querySelector(".cr-details").append(h("p.cr-thread-hint", {}, h("button.link-btn", {
     type: "button", onclick: () => document.querySelector(".round-thread-button")?.click(),
   }, t("thread.reviewLink"))));
@@ -226,7 +237,7 @@ export function mountReview(round, env) {
     overview.querySelectorAll(".cr-finding").forEach(el => el.paint());
     const toggle = overview.querySelector(".cr-finding-toggle");
     if (toggle) {
-      toggle.textContent = t(s.showFindings ? "cr.reviewers.hide" : "cr.reviewers.show");
+      setLabel(toggle, t(s.showFindings ? "cr.reviewers.hide" : "cr.reviewers.show"));
       toggle.setAttribute("aria-pressed", String(s.showFindings));
     }
   };
@@ -375,6 +386,16 @@ export function mountReview(round, env) {
   };
 
   // ---- the server's side of the state
+  // A live reply can beat the snapshot fetched after sending a question.
+  // That snapshot may still have useful chapter marks, so order the dialog separately.
+  let dialogSeq = s.seq;
+  function applyDialog(next, seq = dialogSeq) {
+    if (!next || seq < dialogSeq) return false;
+    dialogSeq = seq;
+    s.dialog = next;
+    return true;
+  }
+
   // Events and reads may land out of order: an older picture never replaces a newer one.
   function setReview(review, seq = 0) {
     if (seq && seq < s.seq) return;
@@ -392,13 +413,35 @@ export function mountReview(round, env) {
     if (e.status === 409 || e.status === 404) return env.switchTo(round.id);
     toast(t("cr.failed"));
   };
-  async function refresh() {
+  let active = true;
+  let requested = 0;
+  let applied = 0;
+  let checking = false;
+  async function refresh(onlyEvidence = false) {
+    if (onlyEvidence && checking) return;
+    const request = ++requested;
+    if (onlyEvidence) checking = true;
     try {
       const d = await getRound(round.id);
-      if (d.status !== "pending") return env.switchTo(round.id);
-      s.dialog = d.dialog || s.dialog;
+      if (!active || request < applied) return;
+      applied = request;
+      if (d.seq < s.seq) {
+        if (d.flow?.outdated?.length && !outdated) task.setFlow(d.flow);
+        return;
+      }
+      if (d.status !== "pending" || d.review?.snapshot?.head !== s.rv.snapshot.head) return env.switchTo(round.id);
+      task.setFlow(d.flow);
+      if (onlyEvidence && d.seq === s.seq) {
+        if (d.review.newer?.head !== s.rv.newer?.head) {
+          s.rv.newer = d.review.newer;
+          title.paint();
+        }
+        return;
+      }
+      applyDialog(d.dialog, d.seq);
       setReview(d.review, d.seq);
     } catch {}
+    finally { if (onlyEvidence) checking = false; }
   }
 
   s.saveFinding = (id, decision, reason) => {
@@ -517,6 +560,7 @@ export function mountReview(round, env) {
     const title = h("h2.modal-title");
     const text = h("p");
     const alerts = h("div.cr-alerts");
+    const changed = outdatedVerdictNotice(!outdated);
     const confirm = h("button.btn.primary", { type: "button", onclick: () => submit() });
     const note = h("textarea", { rows: 3, id: "cr-verdict-note", "data-autofocus": focusNote ? true : null, placeholder: t("cr.notePh") });
     note.value = s.note;
@@ -536,11 +580,11 @@ export function mountReview(round, env) {
       return alert(kind, level, t(`cr.alert.${kind}`, places.length), " ", h("button.link-btn", { type: "button", onclick: () => { close(); s.goPlace(places[0].chapter, places[0].index); } }, t("cr.goPlace")));
     }
     function pick(v) {
+      if (v !== "return" && outdated) return;
       verdict = v;
       slideSelection(seg, () => {
         for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.verdict === v));
       });
-      title.textContent = t(`cr.vTitle.${v}`);
       text.textContent = t(`cr.vText.${v}`);
       const approving = v !== "return";
       const unmarked = resolutionsOf(s).filter(row => markOf(s, row.ref) === null).length;
@@ -556,7 +600,8 @@ export function mountReview(round, env) {
           approving && decisionWarning("decisions", "warn", decisionsOf(s).filter((d) => answerOf(s, d) === null)),
           approving && unmarked > 0 && alert("resolution", "warn", t("cr.followup.unmarked", unmarked), " ",
             h("button.link-btn", { type: "button", onclick: () => { close(); s.goReport("resolved"); } }, t("cr.followup.seeReplies"))),
-          approving && s.rv.newer && alert("newer", "warn", t("cr.alert.newer", s.rv.snapshot.head.slice(0, 7), s.rv.newer.head.slice(0, 7))),
+          approving && s.rv.snapshot.workingTree?.expandedFrom && alert("expanded", "warn", t("scope.expanded")),
+          approving && s.rv.newer && (s.rv.snapshot.workingTree ? alert("newer", "danger", t("scope.changed")) : alert("newer", "warn", t("cr.alert.newer", s.rv.snapshot.head.slice(0, 7), s.rv.newer.head.slice(0, 7)))),
           approving && checks.missing > 0 && alert(failed.length ? "checks-missing" : "checks", "warn", h("b", {}, t("cr.alert.missing", checks.missing)), " ", t("cr.alert.missingText")),
           approving && !checks.total && alert("checks", "warn", h("b", {}, t("cr.alert.noChecks")), " ", t("cr.alert.noChecksText")),
           approving && unread.length > 0 && alert("unread", "warn", h("b", {}, t("cr.alert.unread", unread.length, s.spec.chapters.length)), " ", unread.map((c) => `«${c.title}»`).join(", ")),
@@ -568,26 +613,55 @@ export function mountReview(round, env) {
       const against = approving && alerts.querySelector(".cr-alert.danger");
       confirm.classList.toggle("caution", Boolean(against));
       confirm.textContent = t(against && v === "approve" ? "cr.vDo.anyway" : `cr.vDo.${v}`);
+      syncApproval();
+    }
+    function syncApproval() {
+      const focused = document.activeElement;
+      const blocked = outdated && verdict !== "return";
+      const returnOption = seg.querySelector('[data-verdict="return"]');
+      changed.hidden = !outdated;
+      seg.classList.toggle("choose-return", blocked);
+      for (const b of seg.children) {
+        b.disabled = outdated && b !== returnOption;
+        const pressed = String(!b.disabled && b.dataset.verdict === verdict);
+        if (b.getAttribute("aria-pressed") !== pressed) b.setAttribute("aria-pressed", pressed);
+      }
+      const auto = seg.querySelector("[data-autofocus]:disabled");
+      if (auto) {
+        auto.removeAttribute("data-autofocus");
+        returnOption.setAttribute("data-autofocus", "");
+      }
+      confirm.disabled = blocked || Boolean(verdict !== "return" && s.rv.snapshot.workingTree && s.rv.newer);
+      title.textContent = t(blocked ? "cr.verdictLabel" : `cr.vTitle.${verdict}`);
+      text.hidden = blocked;
+      alerts.hidden = blocked;
+      const disabledChoice = (seg.contains(focused) || focused === confirm) && focused.disabled;
+      if (disabledChoice || (blocked && alerts.contains(focused))) returnOption.focus({ preventScroll: true });
     }
     let busy = false;
     async function submit() {
-      if (busy) return;
+      if (busy || confirm.disabled) return;
       busy = true;
+      const choice = verdict;
       try {
-        if ((await Promise.all([...answering.values(), ...saving.values(), ...resolving.values()])).includes(false)) { busy = false; return; }
+        if ((await Promise.all([...answering.values(), ...saving.values(), ...resolving.values()])).includes(false)) return;
         await coverage.flush();
-        const res = await submitRound(round.id, { verdict, ...(s.note.trim() ? { note: s.note.trim() } : {}) });
+        if (choice !== "return" && outdated) return;
+        const res = await submitRound(round.id, { verdict: choice, ...(s.rv.snapshot.workingTree && { version: s.rv.snapshot.head }), ...(s.note.trim() ? { note: s.note.trim() } : {}) });
         s.note = "";
         s.persist();
         close();
         env.finished(round.id, res.result);
       } catch (e) {
-        busy = false;
         if (e.status === 409) {
+          if (choice !== "return" && s.spec.outcomes?.length) {
+            await refresh();
+            if (!active || outdated) return;
+          }
           close();
           env.switchTo(round.id);
         } else toast(t("toast.sendFailed"));
-      }
+      } finally { busy = false; }
     }
     note.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -601,9 +675,10 @@ export function mountReview(round, env) {
         "div.cr-verdict",
         {},
         title,
-        h("p.cr-verdict-commit", {}, t("cr.commit", s.rv.snapshot.head.slice(0, 7), s.rv.snapshot.headRef || "HEAD")),
+        h("p.cr-verdict-commit", {}, s.rv.snapshot.workingTree ? t("scope.title") + " · " + s.rv.snapshot.head.slice(0, 10) : t("cr.commit", s.rv.snapshot.head.slice(0, 7), s.rv.snapshot.headRef || "HEAD")),
         seg,
         text,
+        changed,
         alerts,
         // the tally of comments, when there is one: three zeros say what the line above already said
         n.fix + n.nit + n.question > 0 && h(
@@ -616,8 +691,9 @@ export function mountReview(round, env) {
         h("label.cr-note-label", { for: "cr-verdict-note" }, t("cr.noteLabel")),
         note,
         h("div.modal-actions", {}, h("button.btn.ghost", { type: "button", onclick: () => close() }, t("cr.cancel")), confirm),
-      ),
+      ), { onClose: () => { refreshVerdict = null; } },
     );
+    refreshVerdict = syncApproval;
     pick(verdict);
   };
   // ---- keys: J/K and R come through main.js; Esc here closes an empty box
@@ -640,8 +716,12 @@ export function mountReview(round, env) {
   };
   document.addEventListener("keydown", onKey);
   // Back on the page after a while: the branch may have a commit this review does not show.
-  const onShow = () => document.visibilityState === "visible" && refresh();
+  const onShow = () => document.visibilityState === "visible" && refresh(true);
   document.addEventListener("visibilitychange", onShow);
+  window.addEventListener("focus", onShow);
+  const reconnect = onEvent("reconnect", () => refresh());
+  const journal = task.watchJournal(() => refresh(true));
+  const freshness = s.spec.outcomes?.length ? setInterval(onShow, 3000) : null;
 
   function openKeys() {
     const close = openModal(
@@ -670,9 +750,9 @@ export function mountReview(round, env) {
     id: round.id,
     mode: "review",
     spec: s.spec,
-    setDialog(next) {
+    setDialog(next, seq) {
       const had = new Set(s.dialog.filter((d) => d.reply).map((d) => d.id));
-      s.dialog = next;
+      if (!applyDialog(next, seq)) return;
       s.arrivingReplies = new Set(next.filter(d => d.reply && !had.has(d.id)).map(d => d.id));
       if (s.arrivingReplies.size) toast(t("cr.replied"));
       s.paint();
@@ -689,10 +769,15 @@ export function mountReview(round, env) {
     help: openKeys,
     finish: () => (modalOpen() ? null : s.verdict()),
     stop() {
+      active = false;
+      clearInterval(freshness);
+      reconnect();
+      journal();
       coverage.stop();
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("click", onOutsideClick);
       document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
       removeEventListener("scroll", onScroll);
       jump++;
       narrow.removeEventListener("change", moveRail);

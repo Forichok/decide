@@ -202,9 +202,11 @@ test("a question typed on the page is delivered only on ack", async (t) => {
   assert.equal((await view(port, id)).dialog[0].seen, false, "handed out is not delivered");
   const before = page.length;
   await ack(s, id, item.seq, "a");
-  assert.equal((await view(port, id)).dialog[0].seen, true, "seen once acknowledged");
+  const after = await view(port, id);
+  assert.equal(after.dialog[0].seen, true, "seen once acknowledged");
   const told = await until(() => page.slice(before).find((e) => e.name === "dialog"), "a dialog event after the ack");
   assert.deepEqual([told.data.round, told.data.dialog[0].seen], [id, true]);
+  assert.equal(told.data.seq, after.seq, "a page can order the dialog against a round snapshot");
 });
 
 test("a newer wait supersedes the older one", async (t) => {

@@ -24,8 +24,9 @@ import * as scale from "./scale.js";
 import * as single from "./single.js";
 import * as text from "./text.js";
 import * as tune from "./tune.js";
+import * as plan from "./plan.js";
 
-export const TYPES = new Map(Object.entries({ single, multi, rank, scale, text, confirm, buckets, tradeoff, spot, versus, tune }));
+export const TYPES = new Map(Object.entries({ single, multi, rank, scale, text, confirm, buckets, tradeoff, spot, versus, tune, plan }));
 
 // A question of a type the page does not know behaves like single, as it always did.
 export const typeOf = (q) => TYPES.get(q.type) ?? single;

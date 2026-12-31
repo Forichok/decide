@@ -34,7 +34,7 @@
 .round-thread-options .btn:enabled:is(:hover, :focus-visible) { border-color: var(--accent-line); background: var(--surface-2); }
 .round-thread-options .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-tx); opacity: 1; }
 @media (max-width: 640px) {
-  .eyebrow:has(.round-thread-button) { flex-wrap: wrap; border-radius: var(--r-lg); }
+  .eyebrow.with-thread { flex-wrap: wrap; }
   .round-thread-head, .round-thread-presence, .round-thread-log, .round-thread-composer { padding-inline: 16px; }
   .round-thread-button { max-width: 150px; white-space: normal; line-height: 1.2; }
   .round-thread-word { white-space: normal; }
@@ -43,8 +43,8 @@
 @media (max-width: 480px) {
   /* A phone keeps the header of a round on one row: the mark without the word, the thread as its icon,
      and the theme left to the settings. Each keeps its name for a screen reader. */
-  .eyebrow:has(.round-thread-button):not(:has(.cr-chapters-nav)) { flex-wrap: nowrap; border-radius: 999px; }
-  .eyebrow:has(.round-thread-button) .theme { display: none; }
+  .eyebrow.with-thread { flex-wrap: nowrap; }
+  .eyebrow.with-thread .theme { display: none; }
   .round-thread-button { max-width: none; min-width: 44px; justify-content: center; padding-inline: 10px; gap: 4px; }
   .round-thread-ic { display: grid; }
   .round-thread-ic .i { width: 18px; height: 18px; }
@@ -52,3 +52,6 @@
 }
 
 .cr-thread-hint { margin: 16px 0 0; font-size: 13px; }
+
+.eyebrow .round-thread-button { background: var(--glass-bg); border: 1px solid var(--line); }
+.eyebrow .round-thread-button:hover { background: var(--surface-3); }

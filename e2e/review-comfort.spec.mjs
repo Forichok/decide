@@ -2,24 +2,36 @@ import { spawnSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 import { startDecide, writeFile, spec, pluginDir } from './helpers.mjs';
 import path from 'node:path';
-let d;
+let d, longProject;
 const review = { reviewers: { none: 'This fixture opens without agents.' }, previous: false, title: 'Comfort', summary: 'Two places.', chapters: [{ id: 'all', title: 'Code', summary: 'Read it.', hunks: ['a.mjs'] }] };
+function prepareProject(project, base, change) {
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {cwd: project, encoding: 'utf8'});
+    if (r.status !== 0) throw r.error ?? Error(r.stderr);
+  };
+  writeFile(project, 'a.mjs', base);
+  git('init', '-b', 'main');
+  git('add', '.'); git('commit', '-m', 'base');
+  git('checkout', '-b', 'feature');
+  writeFile(project, 'a.mjs', change);
+  git('add', '.'); git('commit', '-m', 'change');
+}
 test.beforeAll(async () => {
   d = await startDecide({name: 'comfort'});
-  const git = (...args) => {
-    const r = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {cwd: d.project, encoding: 'utf8'});
-    if (r.status) throw Error(r.stderr);
-  };
-  git('init', '-b', 'main');
   const content = (changed) => Array.from({length: 60}, (_, i) => i === 3 ? `const animal = "${changed ? 'dog' : 'cat'}";` : i === 48 ? (changed ? 'entirely rewritten' : 'old text') : `// line ${i + 1}`).join('\n') + '\n';
-  writeFile(d.project, 'a.mjs', content(false)); git('add', '.'); git('commit', '-m', 'base');
-  git('checkout', '-b', 'feature'); writeFile(d.project, 'a.mjs', content(true)); git('add', '.'); git('commit', '-m', 'change');
+  prepareProject(d.project, content(false), content(true));
+  // Coverage needs a full rewrite. Keep the two separate hunks intact for other tests.
+  longProject = path.join(d.dir, 'long-change');
+  prepareProject(longProject, content(false), Array.from({length: 100}, (_, i) => `const value${i} = 1;`).join('\n') + '\n');
 });
 test.afterAll(async () => d?.stop());
 async function open(page) {
   const r = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec: review, open: false});
   await page.goto(r.url.replace("/#", "/?lang=en#"));
+  // A hash change leaves the previous review clickable until the new round loads.
+  await expect(page.locator('.ib-item.current')).toHaveAttribute('data-round', r.id);
   await page.locator('.cr-full').click();
+  await expect(page.locator('.cr-full')).toHaveText('Fold back');
   await expect(page.locator('.cr-hunk')).toHaveCount(2);
   return r.id;
 }
@@ -203,18 +215,9 @@ test('legacy omitted reviewer roles appear in overview and approval warnings', a
 });
 
 
-function prepareLongChange() {
-  writeFile(d.project, 'a.mjs', Array.from({length: 100}, (_, i) => `const value${i} = 1;`).join('\n') + '\n');
-  for (const args of [['add', '.'], ['commit', '--allow-empty', '-m', 'long change']]) {
-    const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {cwd: d.project, encoding: 'utf8'});
-    expect(result.status, result.stderr).toBe(0);
-  }
-}
-
 test('a fully unfolded long change stays partial until every changed row has been exposed', async ({page}) => {
-  prepareLongChange();
   const spec = {...review, chapters: [{id: 'large', title: 'Long change', summary: 'Inspect all lines.', hunks: ['a.mjs']}]};
-  const r = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec, open: false});
+  const r = await d.must('POST', '/api/rounds', {project: longProject, mode: 'review', spec, open: false});
   await page.goto(r.url.replace("/#", "/?lang=en#"));
   const host = page.locator('#cr-ch-large .cr-hunk');
   await host.getByRole('button', {name: 'Whole file', exact: true}).click();
@@ -232,9 +235,8 @@ test('a fully unfolded long change stays partial until every changed row has bee
 
 
 test('coverage combines exact exposure before and after reloading a long change', async ({page}) => {
-  prepareLongChange();
   const spec = {...review, chapters: [{id: 'large', title: 'Long change', summary: 'Inspect all lines.', hunks: ['a.mjs']}]};
-  const r = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec, open: false});
+  const r = await d.must('POST', '/api/rounds', {project: longProject, mode: 'review', spec, open: false});
   await page.goto(r.url.replace('/#', '/?lang=en#'));
   async function visit(from, to) {
     const full = page.locator('.cr-full');
@@ -254,4 +256,37 @@ test('coverage combines exact exposure before and after reloading a long change'
   await page.reload();
   await visit(76, 156);
   await expect.poll(async () => (await d.round(r.id)).review.coverage.h1).toBe('opened');
+});
+
+test('the review inbox opens when its count changes during the click', async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await d.open(spec());
+  await open(page);
+  const target = page.locator('.ib-review-toggle');
+  await target.hover();
+  const label = await target.innerText();
+  await page.mouse.down();
+  await d.open(spec());
+  await expect(target).not.toHaveText(label);
+  await page.mouse.up();
+  await expect(target).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.rail-scrim')).toBeVisible();
+});
+
+test('marking a chapter still works when another chapter updates during the click', async ({page}) => {
+  const chapters = [
+    {id: 'first', title: 'First', hunks: ['a.mjs:1-10']},
+    {id: 'last', title: 'Last', hunks: ['a.mjs']},
+  ];
+  const { id } = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec: { ...review, chapters }, open: false});
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  const target = page.locator('#cr-ch-first .cr-ch-foot button');
+  await expect(page.locator('#cr-ch-first .cr-hunk')).toBeVisible();
+  await target.hover();
+  await page.mouse.down();
+  await d.must('POST', `/api/rounds/${id}/read`, {chapter: 'last', read: true});
+  await expect(page.locator('#cr-ch-last .cr-ch-foot button')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.up();
+  await expect(target).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => Object.keys((await d.round(id)).review.read).sort()).toEqual(['first', 'last']);
 });

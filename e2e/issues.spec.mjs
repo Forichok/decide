@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { startDecide, writeFile } from "./helpers.mjs";
+import { dragTouch } from "./ui.mjs";
 
 let d;
 test.beforeAll(async () => { d = await startDecide({ name: "issues" }); });
@@ -352,25 +353,16 @@ test.describe("touching an issue on the deck", () => {
     ] }, { mode: "swipe" });
     await page.goto(d.url(id));
     const cdp = await page.context().newCDPSession(page);
-    const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-    async function drag(el) {
-      await expect(el).toBeInViewport();
-      const bounds = await el.boundingBox();
-      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
-      await touch("touchStart", [{ x, y }]);
-      for (const step of [30, 60, 90, 120]) await touch("touchMove", [{ x: x + step, y }]);
-      await touch("touchEnd", []);
-    }
     const front = page.locator(".sw-card.front");
     const trigger = front.locator(card("retry"));
-    await drag(trigger);
+    await dragTouch(cdp, trigger, 120);
     await expect(front).toHaveAttribute("data-card", "q");
     await trigger.tap();
-    await drag(page.locator("dialog.issue-dialog h2"));
+    await dragTouch(cdp, page.locator("dialog.issue-dialog h2"), 120);
     await page.locator("dialog [data-action=close]").tap();
     await expect(front).toHaveAttribute("data-card", "q");
     expect((await d.round(id)).swipe.answers).toEqual({});
-    await drag(front.getByRole("heading").first());
+    await dragTouch(cdp, front.getByRole("heading").first(), 120);
     await expect(front).toHaveAttribute("data-card", "next");
     await expect.poll(async () => (await d.round(id)).swipe.answers.q?.side).toBe("right");
   });

@@ -27,6 +27,30 @@ Don't use it for a single yes/no that fits in one chat line, or for facts you
 can check yourself in code, docs, git history or a running app. Asking the
 user what the code already says wastes their time.
 
+## When a plan needs the owner's judgment
+
+Offer to open the plan when several choices affect the result. Use one stable
+`task` name across the project’s rounds. Check `history {project, task, stage: "choice"}`.
+Set `blockedStep` only when a specific step is waiting for this answer.
+
+Use `{id: "publish", type: "plan", title: "Publishing", plan: {text}}`. Copy the
+Markdown exactly. For a numeric limit, add `plan.example` with `label`, `unit`,
+`limit`, `allowed` and `above`. Quote a unique phrase containing the number once
+in `anchor` to preview a proposed change. Treat the example as a prediction.
+
+Only a final `planAction: "approve"` approves that version. For `"revise"`, check
+that the file still matches the source. Stop for reconciliation if it changed.
+Check each `quote` against `source.slice(start, end)` using UTF-16 offsets.
+Apply replacements from the end of the file backwards. An empty replacement
+deletes the quote. A comment without a replacement asks for a reply.
+
+Return the edited file in `plan.text` with the same project, `task` and question
+ID. Set `plan.previous` to the previous round ID. Reply in `plan.replies` with
+each edit's `id`, `status` (`addressed`, `deferred` or `open`) and `detail`.
+Leave the decision to the owner. After collecting a final answer, use
+`report {project, round, text, version, check}` to show what you did.
+[Walkthrough and examples](../../docs/plan-review.md).
+
 ## When the user asks about tracker issues
 
 “Посмотри, какие задачи есть по MCP в проекте JD” is a request to read.
@@ -95,7 +119,7 @@ the next review round. Never say that the open review page changed.
 ### With the decide tools (preferred)
 
 Rounds use the plugin's MCP server: `ask`, `wait`, `explain`, `screenshot`,
-`history`, plus `patch`, `lint`, `stop`, `supersede`, `adr`, `export` and `import` (below). `swipe` and
+`history`, `report`, plus `patch`, `lint`, `stop`, `supersede`, `adr`, `export` and `import` (below). `swipe` and
 `push` belong to the card interview, see the decide:swipe skill. **Always pass `project`**, the absolute path of the
 project you work in. Codex starts the server outside your project, and without
 it the tools can't tell where to keep the journal and screenshots.
@@ -111,7 +135,7 @@ it the tools can't tell where to keep the journal and screenshots.
 3. `ask {project, spec}` creates the round and returns its id and URL. Give the
    user a clickable link to the questions. The URL confirms that the round is ready. If the output
    says a question may contradict a decision that still holds, read that
-   decision: reuse it instead of asking, or ask and supersede it afterwards
+   decision. Reuse it or ask the owner to revise that answer
    (see [Decisions that change](#decisions-that-change)).
 4. `wait {project, round}` blocks for up to 10 minutes and returns one of:
    - **"Still waiting"**: call `wait` again right away. Don't nudge the user
@@ -201,10 +225,15 @@ can't be exported.
 
 ### Decisions that change
 
-When the user decides against an earlier decision, call
+To change one answer, ask a `text` question with `amends` set to the current
+`round/question` ID from history. Keep its `task`. Omit defaults and conditions.
+The owner can also start the change in the journal. Name dependencies with
+`dependsOn` using question IDs in the round or exact decision IDs from the task.
+Revisit only the linked decisions. Use `plan.previous` for a plan revision.
+
+Only when the entire old round no longer applies, call
 `supersede {project, round: <old id>, by: <new id>, reason}` after the new
-round is answered. The journal keeps the old decision, marked superseded,
-and later rounds stop treating it as settled.
+round is answered. The journal retains the old version.
 
 `adr {project, round?, consequences?}` writes a round (default: the latest)
 as `docs/decisions/NNNN-title.md`: context, options, decision, consequences.
@@ -352,6 +381,9 @@ spec. The page never moves focus and never repaints what the user is typing in.
 three answers or a pause of about twenty seconds) so you can patch what is ahead.
 Each batch wakes you, so use it only when the next questions depend on the
 answers. Without `live` you get the answers at the end. Patches work either way.
+Use batches only to update the brief and questions. Plan edits and changes to
+earlier answers arrive in the final round. Wait for agreement on the full brief
+before starting implementation.
 
 ## Knobs: `tune`
 

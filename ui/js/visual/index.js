@@ -1,3 +1,5 @@
+import { checkReport, markInfo } from "./recheck.js";
+import { liveTaskFlow, outdatedVerdictNotice } from "../task-flow.js";
 import { issueCards } from "../issues/index.js";
 import { $, h, icon, iconEl } from "../dom.js";
 import { shortcut, t } from "../i18n.js";
@@ -58,6 +60,7 @@ function recheck(reply, tasks, save, renderers) {
   const side = reply.side || old.side || "after";
   const anchor = reply.time != null || reply.x != null ? reply : old;
   const fixed = button("fixed", () => save({ op: "resolve", ref: reply.ref, value: "fixed" }));
+  fixed.disabled = ["deferred", "open"].includes(reply.status) || Boolean((reply.recheck || old.recheck) && reply.recheck?.verdict !== "pass");
   const open = button("stillOpen", () => save({ op: "resolve", ref: reply.ref, value: "open" }));
   renderers?.push(state => {
     for (const [b, value] of [[fixed, "fixed"], [open, "open"]]) b.setAttribute("aria-pressed", String(state.resolutions[reply.ref] === value));
@@ -66,7 +69,9 @@ function recheck(reply, tasks, save, renderers) {
     h("p.va-meta", {}, [old.label, old.viewport, themeName(old.theme), word(old.side || "after"), old.revision?.slice(0, 8)].filter(Boolean).join(" · ")),
     h("div.va-recheck-pair", {}, anchorFrame(old, old, word("original")),
       evidence ? anchorFrame(evidence[side], anchor, word("replacement")) : h("p.va-empty", {}, word("noReplacement"))),
-    h("p", {}, h("strong", {}, word("response") + " · "), reply.text), save && h("div.va-buttons", {}, fixed, open));
+    markInfo(old), h("p", {}, h("strong", {}, word("response") + " · "), reply.text),
+    reply.status && h("p.va-meta", {}, t("va.retry." + reply.status)), checkReport(reply.recheck),
+    save && h("div.va-buttons", {}, fixed, open));
 }
 
 export function mountVisual(round, env) {
@@ -89,8 +94,9 @@ export function mountVisual(round, env) {
     } catch {}
   }
   function setVisual(next, n) {
-    if (!active || !next || (n != null && n < seq)) return;
+    if (!active || !next || (n != null && (n < seq || (n === seq && next !== state)))) return;
     state = next; if (n != null) seq = n;
+    flow.setEvidence({ visual: state });
     for (const paint of renderers) paint(state);
   }
   async function save(body) {
@@ -230,18 +236,32 @@ export function mountVisual(round, env) {
   try { note.value = sessionStorage.getItem(storageKey) || ""; } catch {}
   note.oninput = () => { try { sessionStorage.setItem(storageKey, note.value); } catch {} };
   async function submit(verdict) {
-    if (sending) return;
-    sending = true; approve.disabled = back.disabled = true; error.textContent = "";
+    if (sending || (verdict === "approve" && approve.disabled)) return;
+    sending = true;
+    syncApproval();
+    error.textContent = "";
     try {
       await Promise.all([...pending]);
+      if (verdict === "approve" && flow.outdated) return;
       const result = await submitRound(round.id, { verdict, ...(note.value.trim() && { note: note.value.trim() }) });
       try { for (const key of [storageKey, draftKey, placeKey]) sessionStorage.removeItem(key); } catch {}
       if (active) env.finished(round.id, result.result);
-    } catch (err) { if (active) error.textContent = err.message; }
-    finally { sending = false; if (active) setVisual(state, seq); }
+    } catch (err) {
+      if (err.status === 409 && verdict === "approve" && spec.outcomes?.length) await refresh();
+      if (active && !(err.status === 409 && verdict === "approve" && flow.outdated)) error.textContent = err.message;
+    } finally { sending = false; if (active) syncApproval(); }
   }
   const approve = button("approve", () => submit("approve"), true);
   const back = button("return", () => submit("return"));
+  const changed = outdatedVerdictNotice(true);
+  let blockedByTasks = false;
+  function syncApproval() {
+    const focused = document.activeElement === approve;
+    changed.hidden = !flow.outdated;
+    approve.disabled = sending || blockedByTasks || flow.outdated;
+    back.disabled = sending;
+    if (focused && flow.outdated && !sending) back.focus({ preventScroll: true });
+  }
   // What stands between the reader and an approval, by name: each line leads to its task.
   const outstanding = h("ul.va-outstanding");
   const rechecks = spec.replies?.length || spec.previousNote ? h("section.va-replies", {}, h("h2", { tabindex: "-1" }, word("recheck")),
@@ -283,6 +303,7 @@ export function mountVisual(round, env) {
     if (!card.isConnected) $("#main").insertBefore(card, verdict);
     card.hidden = bar.hidden = false;
     verdict.hidden = true;
+    title.classList.remove("with-verdict");
     prev.disabled = i === first;
     next.disabled = i === end - 1;
     count.textContent = i < 0 ? word("recheck") : (i + 1) + " / " + end;
@@ -321,26 +342,28 @@ export function mountVisual(round, env) {
     const gap = spec.tasks.filter(task => hasGap(task) && !s.gaps[task.id] && !s.checks[task.id]);
     const manual = spec.tasks.filter(task => task.manualOnly && !s.checks[task.id]);
     const open = (spec.replies || []).filter(r => s.resolutions[r.ref] !== "fixed");
+    const requested = spec.tasks.filter(task => s.marks.some(m => m.task === task.id && m.recheck && !m.recheck.confirmed));
     const rejected = spec.tasks.filter(task => ["reject", "later"].includes(s.taskDecisions?.[task.id]?.choice));
     const line = (key, tasks) => tasks.map(task => h("li", {}, h("button.link-btn", { type: "button", onclick: () => goTask(task) }, `«${task.title}»`), " ", word(key)));
     outstanding.replaceChildren(...line("needsGap", gap), ...line("needsManual", manual),
       ...(open.length ? [h("li", {}, h("button.link-btn", { type: "button", onclick: () => show(-1) }, word("recheck")), word("needsRecheck").startsWith(":") ? "" : " ", word("needsRecheck"))] : []),
+      ...line("retry.needs", requested),
       ...line("pendingDecisions", rejected));
     outstanding.hidden = !outstanding.childElementCount;
-    approve.disabled = Boolean(sending || gap.length || manual.length || open.length || rejected.length);
-    back.disabled = sending;
+    blockedByTasks = Boolean(gap.length || manual.length || open.length || rejected.length || requested.length);
+    syncApproval();
     const decided = spec.tasks.filter(task => s.taskDecisions?.[task.id]);
     progress.textContent = t("va.decided", decided.length, end);
     picker.title = progress.textContent;
     issues.hidden = !outstanding.childElementCount;
     issues.title = [gap.length && t("va.barGap", gap.length), manual.length && t("va.barManual", manual.length),
-      open.length && t("va.barRecheck", open.length), rejected.length && t("va.barRejected", rejected.length)].filter(Boolean).join(" · ");
+      (open.length + requested.length) && t("va.barRecheck", open.length + requested.length), rejected.length && t("va.barRejected", rejected.length)].filter(Boolean).join(" · ");
     toVerdict.classList.toggle("primary", decided.length === end);
   });
   const recap = h("div.va-recap");
   const verdict = h("section.va-verdict", { hidden: true },
     h("button.link-btn", { type: "button", onclick: () => show(index) }, iconEl("left"), word("back")),
-    h("h2", {}, word("verdict")), recap, outstanding, h("label.va-label", { for: "va-note" }, word("note")), note, error, h("div.va-buttons", {}, approve, back));
+    h("h2", {}, word("verdict")), changed, recap, outstanding, h("label.va-label", { for: "va-note" }, word("note")), note, error, h("div.va-buttons", {}, approve, back));
   renderers.push(s => {
     recap.replaceChildren(...spec.tasks.map(task => {
       const decision = s.taskDecisions?.[task.id];
@@ -355,6 +378,7 @@ export function mountVisual(round, env) {
     for (const clip of rechecks?.querySelectorAll("video") || []) clip.pause();
     (cards[index] || rechecks).hidden = bar.hidden = true;
     verdict.hidden = false;
+    title.classList.add("with-verdict");
     note.focus({ preventScroll: true });
     note.scrollIntoView({ block: "center", behavior: "instant" });
     play(recap, [{ opacity: .64, translate: "0 4px" }, { opacity: 1, translate: "0 0" }], { duration: 180 });
@@ -370,10 +394,18 @@ export function mountVisual(round, env) {
       h("dt", {}, h("kbd", {}, shortcut("⌘↵"))), h("dd", {}, word("jumpVerdict"))),
       h("div.modal-actions", {}, h("button.btn.primary", { type: "button", onclick: () => close() }, t("keys.ok")))));
   }
+  const flow = liveTaskFlow(round, id => {
+    const target = spec.tasks.find(t => t.id === id);
+    if (target) {
+      goTask(target);
+      cards[index]?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, syncApproval);
   const title = h("header.top.va-head", {}, eyebrow({ ...env, help }), roundTabs(env),
     h("details.va-brief", {}, h("summary", {}, h("h1", {}, spec.title), iconEl("chevron")),
       h("div.va-revisions", {}, word("title"), rev(range.baseRef, range.base), h("span", {}, "→"), rev(range.headRef, range.head)),
       h("ul.va-summary", {}, spec.summary.map(line => h("li", {}, line)))),
+    flow.el,
     issueCards(spec, { criteria: true }));
   document.body.classList.add("visual-mode");
   hideBar();
@@ -412,8 +444,28 @@ export function mountVisual(round, env) {
     if (/^[1-4]$/.test(e.key)) bar.querySelectorAll(".va-decisions button")[Number(e.key) - 1]?.click();
   }
   document.addEventListener("keydown", keydown);
-  const refresh = async () => { try { const fresh = await getRound(round.id); setVisual(fresh.visual, fresh.seq); } catch {} };
+  let requested = 0;
+  let applied = 0;
+  const refresh = async () => {
+    const request = ++requested;
+    try {
+      const fresh = await getRound(round.id);
+      if (!active || request < applied) return;
+      applied = request;
+      if (fresh.seq < seq) {
+        if (fresh.flow?.outdated?.length && !flow.outdated) {
+          flow.setFlow(fresh.flow);
+          flow.setEvidence({ visual: state });
+        }
+        return;
+      }
+      if (fresh.status !== "pending") return env.switchTo(round.id);
+      flow.setFlow(fresh.flow);
+      setVisual(fresh.visual, fresh.seq);
+    } catch {}
+  };
   const off = onEvent("reconnect", refresh);
+  const journal = flow.watchJournal(refresh);
   holdReload("view", () => pending.size > 0 || sending || note.value.trim() || Boolean(document.querySelector(".va-compose textarea")?.value));
   return { id: round.id, mode: "visual", spec, setVisual, help, step, setDialog() {},
     finish() { if (!modalOpen()) finish(); },
@@ -421,6 +473,7 @@ export function mountVisual(round, env) {
       $(".skip-link").textContent = t("a11y.skip");
       active = false;
       off();
+      journal();
       document.removeEventListener("keydown", keydown);
       holdReload("view", () => false);
       for (const v of viewers) v?.stop();

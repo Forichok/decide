@@ -12,12 +12,12 @@ import { t } from "../i18n.js";
 import { eyebrow } from "../header.js";
 import { hideBar } from "../round.js";
 import { modalOpen, openLightbox, openModal, openZoom, toast } from "../overlays.js";
-import { askAgent, digDeeper, holdReload, keepAnswer, markSeen, restoreItem, submitRound, swipeCard } from "../net.js";
+import { askAgent, digDeeper, getRound, holdReload, keepAnswer, markSeen, restoreItem, submitRound, swipeCard } from "../net.js";
 import { seenReporter } from "../seen.js";
 import { resolve, sigOf, swipeQueues } from "../states.js";
 import { createBrief } from "./brief.js";
 import { createDeck } from "./deck.js";
-import { confirmFinish } from "./end.js";
+import { confirmFinish, finishPreview } from "./end.js";
 import { openHistory } from "./history.js";
 
 const SWIPE_KEYS = [
@@ -57,6 +57,7 @@ export function mountSwipe(round, env) {
     .sort((a, b) => a[1].at - b[1].at)
     .map(([id]) => id);
   let answerSeq = round.seq;
+  let deckSeq = round.seq;
   const writes = new Map();
   let deltaTimer = null;
   let stopped = false;
@@ -121,11 +122,15 @@ export function mountSwipe(round, env) {
     note: s.note, cards: Object.fromEntries(drafts), asking: s.asking, writing: s.writing, editing: s.editing, pinned: s.pinned,
   } : null);
   s.draft = (id, kind) => drafts.get(id)?.[kind] || "";
+  s.ownValue = (id) => {
+    const savedAnswer = s.editing?.id === id && s.answers()[id];
+    return drafts.get(id)?.own ?? (savedAnswer?.side === "own" ? savedAnswer.text : "");
+  };
   s.saveDraft = (id, kind, value) => {
     const card = { ...drafts.get(id) };
-    if (value) card[kind] = value;
+    if (value?.trim() || (value != null && kind === "own" && s.answers()[id]?.side === "own")) card[kind] = value;
     else delete card[kind];
-    if (Object.values(card).some((text) => text.trim())) drafts.set(id, card);
+    if (Object.keys(card).length) drafts.set(id, card);
     else drafts.delete(id);
     s.persist();
   };
@@ -196,7 +201,7 @@ export function mountSwipe(round, env) {
       // Older drafts had no card ID and belonged to the front card.
       if (saved.own?.trim()) s.saveDraft(top.id, "own", saved.own);
       if (saved.ask?.trim()) s.saveDraft(top.id, "ask", saved.ask);
-      if ((saved.writing === top.id || saved.own) && s.draft(top.id, "own").trim()) s.writing = top.id;
+      if ((saved.writing === top.id || saved.own) && drafts.get(top.id)?.own !== undefined) s.writing = top.id;
       else if ((saved.asking === top.id || saved.ask) && s.draft(top.id, "ask").trim() && round.live) s.asking = top.id;
       s.persist();
     }
@@ -240,6 +245,7 @@ export function mountSwipe(round, env) {
     deckView.foot,
   );
   const root = h("section.sw", {}, brief.el, stage);
+  s.focusFinishFallback = () => ($(".sw-end [aria-haspopup=dialog]", root) || $(".sw-foot .sw-stop", root) || history).focus({ preventScroll: true });
   $("#main").replaceChildren(root);
   root.addEventListener("pointerdown", e => {
     if (!brief.el.contains(e.target)) brief.setOpen(false);
@@ -253,7 +259,8 @@ export function mountSwipe(round, env) {
     const ghosts = s.states().ghosts;
     const live = deck.cards.filter((c) => !ghosts.has(c.id));
     if (s.editing && (ghosts.has(s.editing.id) || !a[s.editing.id] || !s.byId().has(s.editing.id))) leaveEdit();
-    const answered = live.filter((c) => a[c.id]).length;
+    const completed = live.filter((c) => a[c.id]).length;
+    const skipped = live.filter((c) => a[c.id]?.side === "skip").length;
     const top = s.queue()[0];
     const focus = top?.issueRefs?.length === 1;
     if (root.classList.contains("sw-focused") !== focus) {
@@ -271,8 +278,8 @@ export function mountSwipe(round, env) {
         tick.className = i === position ? "current" : a[card.id] ? "past" : "";
       });
     }
-    counter.textContent = t("sw.count", answered, live.length);
-    shortCount.textContent = `${t("sw.historyShort")} ${answered}/${live.length}`;
+    counter.textContent = [t("sw.count", completed - skipped, live.length), skipped && t("sw.countSkipped", skipped)].filter(Boolean).join(" · ");
+    shortCount.textContent = `${t("sw.historyShort")} ${completed}/${live.length}`;
     confidence.hidden = !deck.confidence;
     history.setAttribute("aria-label", `${t("sw.historyTitle")} · ${counter.textContent}`);
     confFill.style.transform = `scaleX(${deck.confidence / 100})`;
@@ -281,6 +288,7 @@ export function mountSwipe(round, env) {
     paintPresence();
     brief.paint(a);
     deckView.paint(motion);
+    s.refreshFinish?.();
     document.title = `${s.queue().length ? `(${s.queue().length}) ` : "✓ "}${deck.title} — decide`;
   };
 
@@ -331,7 +339,7 @@ export function mountSwipe(round, env) {
     if (!s.editing) s.editing = { id, asking: s.asking, writing: s.writing };
     else s.editing.id = id;
     const hasQuestion = round.live && s.draft(id, "ask").trim();
-    s.writing = s.draft(id, "own").trim() || (savedAnswer.side === "own" && !hasQuestion) ? id : null;
+    s.writing = drafts.get(id)?.own !== undefined || (savedAnswer.side === "own" && !hasQuestion) ? id : null;
     s.asking = !s.writing && hasQuestion ? id : null;
     s.persist();
     s.paint({ enter: "edit" });
@@ -353,7 +361,7 @@ export function mountSwipe(round, env) {
     const ms = reading.card === c.id ? Math.round(reading.ms) : undefined;
     const ownDraft = s.draft(c.id, "own");
     const clearOwn = () => {
-      if (side === "own" && s.draft(c.id, "own") === ownDraft) s.saveDraft(c.id, "own", "");
+      if (side === "own" && s.draft(c.id, "own") === ownDraft) s.saveDraft(c.id, "own", null);
     };
     const fail = (e) => toast(t(e.status === 409 ? "sw.closed" : e.status === 412 || e.status === 400 ? "sw.changed" : "sw.offline"));
     const send = () => sendSwipe({ card: c.id, side, ...(side === "own" ? { text } : {}), rev: c.rev || 0, ms });
@@ -464,6 +472,7 @@ export function mountSwipe(round, env) {
     else s.writing = null;
     s.persist();
     s.paint();
+    if (modalOpen()) return;
     deckView.focus(kind === "ask" ? ".sw-explain-btn" : ".sw-own");
     if (kind === "own" && !$(".sw-card.front .sw-own")?.getClientRects().length) $(".sw-key.own")?.focus();
   };
@@ -504,29 +513,115 @@ export function mountSwipe(round, env) {
     s.paint();
   };
 
-  s.finish = async () => {
-    if (s.finishing || s.savingEdit) return;
-    s.finishing = true;
+  s.finishDrafts = () => {
+    const cards = s.byId();
+    const a = s.answers();
+    const ghosts = s.states().ghosts;
+    return [...drafts].flatMap(([id, draft]) => {
+      const card = cards.get(id);
+      const current = norm(a[id]);
+      const available = Boolean(card && !ghosts.has(id));
+      const own = draft.own?.trim();
+      const ask = draft.ask?.trim();
+      const answerDraft = own !== undefined && (own || current?.side === "own") && (current?.side !== "own" || current.text !== own);
+      return [
+        answerDraft && { id, title: card?.title || id, rev: card?.rev || 0, current, kind: "own", text: own, available },
+        ask && { id, title: card?.title || id, rev: card?.rev || 0, kind: "ask", text: ask, available: available && round.live },
+      ].filter(Boolean);
+    });
+  };
+
+  s.resumeDraft = ({ id, kind }) => {
+    if (s.answers()[id]) s.edit(id);
+    else {
+      if (s.editing) leaveEdit();
+      s.pinned = id;
+    }
+    s.writing = kind === "own" ? id : null;
+    s.asking = kind === "ask" ? id : null;
+    s.persist();
+    s.paint();
+    deckView.focus(kind === "own" ? ".sw-own-input" : ".sw-ask-question .sw-ask-input");
+  };
+
+  async function refreshForFinish() {
+    const latest = await getRound(round.id);
+    if (latest.status === "pending") applyDeck(latest.spec, latest.swipe, latest.seq);
+    else s.finishedElsewhere = true;
+    return latest;
+  }
+
+  async function recoverFinish(error) {
+    if (error.data?.swipeChanged) {
+      try {
+        await refreshForFinish();
+      } catch {
+        // The stream or the next attempt can refresh the preview.
+      }
+      return "changed";
+    }
+    if (error.status === 409 && Array.isArray(error.data?.stale)) {
+      s.closeFinish?.();
+      toast(t("sw.checkFirst", error.data.stale.length));
+      return;
+    }
+    return "failed";
+  }
+
+  s.saveFinishDraft = async (entry) => {
+    if (s.finishing || s.savingEdit || s.finishedElsewhere) return;
+    s.savingEdit = true;
+    s.refreshFinish?.();
     try {
       await Promise.all(writes.values());
-      const res = await submitRound(round.id, s.note.trim() ? { note: s.note.trim() } : {});
-      store.write(null);
-      env.finished(round.id, res.result);
-    } catch (e) {
-      s.finishing = false;
-      // Answers still to check: they wait at the end of the deck; the round is not sent before them.
-      if (e.status === 409 && Array.isArray(e.data?.stale)) {
-        toast(t("sw.checkFirst", e.data.stale.length));
-        s.paint();
-      } else if (e.status === 409) env.switchTo(round.id);
-      else toast(t("toast.sendFailed"));
+      const latest = await refreshForFinish();
+      if (stopped || !s.closeFinish || s.finishedElsewhere) return;
+      if (!s.finishDrafts().some((draft) => sigOf(draft) === sigOf(entry))) return "changed";
+      await sendSwipe({ card: entry.id, side: "own", text: entry.text, rev: entry.rev, swipeSeq: latest.seq });
+      remember(entry.id);
+      if (s.draft(entry.id, "own").trim() === entry.text) s.saveDraft(entry.id, "own", null);
+      if (s.editing?.id === entry.id) leaveEdit();
+      else if (s.writing === entry.id) s.writing = null;
+      s.persist();
+    } catch (error) {
+      return await recoverFinish(error);
+    } finally {
+      s.savingEdit = false;
+      s.paint();
     }
+  };
+
+  s.submitFinish = async (expected, acceptsDraft) => {
+    if (s.finishing || s.savingEdit || s.finishedElsewhere || s.finishDrafts().some((draft) => !acceptsDraft(draft))) return;
+    s.finishing = true;
+    s.refreshFinish?.();
+    try {
+      await Promise.all(writes.values());
+      const latest = await refreshForFinish();
+      if (stopped || !s.closeFinish || s.finishedElsewhere) return;
+      if (sigOf(finishPreview(s)) !== expected || s.finishDrafts().some((draft) => !acceptsDraft(draft))) return "changed";
+      const res = await submitRound(round.id, { swipeSeq: latest.seq, ...(s.note.trim() && { note: s.note.trim() }) });
+      store.write(null);
+      if (!stopped) {
+        s.closeFinish?.();
+        env.finished(round.id, res.result);
+      }
+    } catch (error) {
+      return await recoverFinish(error);
+    } finally {
+      s.finishing = false;
+      s.paint();
+    }
+  };
+  s.finish = (event) => {
+    if (modalOpen() || s.finishing || s.savingEdit) return;
+    confirmFinish(s, event?.currentTarget);
   };
 
   // ---- keys
   const onKey = (e) => {
     // ⌘↵ comes through main.js (finish below); the rest is ours.
-    if (e.target.closest?.("input, textarea, [contenteditable]") || modalOpen() || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.isComposing || e.target.closest?.("input, textarea, [contenteditable]") || modalOpen() || e.altKey || e.metaKey || e.ctrlKey) return;
     if (brief.el.classList.contains("open") && brief.toggle.getClientRects().length) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -554,7 +649,7 @@ export function mountSwipe(round, env) {
         if (top === s.asking) return s.closeComposer("ask");
         if (top === s.writing) return s.closeComposer("own");
         if (s.editing) return s.closeEdit();
-        confirmFinish(s);
+        s.finish();
       },
       Enter: () => (s.queue().length ? s.openOwn() : s.deck.done && s.finish()),
       "?": () => openSwipeHelp(),
@@ -564,6 +659,28 @@ export function mountSwipe(round, env) {
     if (!e.repeat) act();
   };
   document.addEventListener("keydown", onKey);
+
+  function applyDeck(next, view, seq) {
+    if (seq < deckSeq) return;
+    deckSeq = seq;
+    const a = s.answers();
+    const shown = deckView.shown();
+    const before = new Set(s.deck.cards.map((c) => c.id));
+    const after = new Set(next.cards.map((c) => c.id));
+    const added = next.cards.filter((c) => !before.has(c.id)).map((c) => c.id);
+    const removed = [...before].filter((id) => !after.has(id) && !a[id]).length;
+    s.deck = next;
+    if (view) {
+      s.server = { ...view, answers: s.server.answers };
+      s.react.viewSig = staleSignatures(view.view, view.answers);
+      confirmAnswers(view.answers, seq);
+    }
+    // Keep the card the user is reading in front across new batches.
+    const queue = s.queue();
+    if (shown && queue[0]?.id !== shown && queue.some((c) => c.id === shown)) s.pinned = shown;
+    if (added.length || removed) announce(added, removed);
+    s.paint();
+  }
 
   s.paint();
 
@@ -581,32 +698,16 @@ export function mountSwipe(round, env) {
       }
       s.paint({ newReplies: new Set(newReplies.map((d) => d.id)) });
     },
-    setDeck(next, view, seq) {
-      const a = s.answers();
-      const shown = deckView.shown();
-      const before = new Set(s.deck.cards.map((c) => c.id));
-      const after = new Set(next.cards.map((c) => c.id));
-      const added = next.cards.filter((c) => !before.has(c.id)).map((c) => c.id);
-      const removed = [...before].filter((id) => !after.has(id) && !a[id]).length;
-      s.deck = next;
-      if (view) {
-        s.server = { ...view, answers: s.server.answers };
-        s.react.viewSig = staleSignatures(view.view, view.answers);
-        confirmAnswers(view.answers, seq);
-      }
-      // The card the user is reading stays in front, even if the push landed before the daemon heard the last answer.
-      if (shown && s.queue().some((c) => c.id === shown) && s.queue()[0].id !== shown) s.pinned = shown;
-      if (added.length || removed) announce(added, removed);
-      s.paint();
-    },
+    setDeck: applyDeck,
     setListening(on) {
       s.listening = on;
       paintPresence();
       if (!s.queue().length) deckView.paint();
     },
-    finish: () => (s.deck.done && !s.queue().length ? s.finish() : confirmFinish(s)),
+    finish: s.finish,
     stop({ settled = false } = {}) {
       stopped = true;
+      s.closeFinish?.();
       clearTimeout(deltaTimer);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("visibilitychange", readTick);

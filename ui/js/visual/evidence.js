@@ -1,3 +1,4 @@
+import { markInfo } from "./recheck.js";
 import { h, iconEl } from "../dom.js";
 import { t } from "../i18n.js";
 import { play, slideSelection } from "../motion.js";
@@ -281,7 +282,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
   }
   function setMarks(all) {
     const next = all.filter(m => m.task === task.id && m.evidence === evidence.id);
-    if (marks && marks.length === next.length && marks.every((m, i) => m.id === next[i].id)) return;
+    if (marks && marks.length === next.length && marks.every((m, i) => m.id === next[i].id && JSON.stringify(m.recheck) === JSON.stringify(next[i].recheck))) return;
     const previous = marks && new Set(marks.map(m => m.id));
     marks = next;
     const pins = new Map();
@@ -298,7 +299,7 @@ export function evidenceViewer(task, evidence, range, save, remember) {
         pin?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
         if (pin) drawAttention(pin);
       }
-    } }, h("b", {}, i + 1), h("span", {}, m.text), h("small", {}, [word(m.side), m.time != null ? seconds(m.time) : ""].filter(Boolean).join(" · "))))));
+    } }, h("b", {}, i + 1), h("span", {}, m.text), h("small", {}, [word(m.side), m.time != null ? seconds(m.time) : ""].filter(Boolean).join(" · "))), markInfo(m, save))));
     if (previous && list.getClientRects().length) marks.forEach((m, i) => {
       if (previous.has(m.id)) return;
       const pin = pins.get(m);

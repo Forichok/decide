@@ -6,7 +6,8 @@
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
+  /* Animate deliberate jumps only. A smooth focus scroll in WebKit can
+     move a button between pointerdown and pointerup. */
   scroll-padding-top: 24px;
 }
 body {
