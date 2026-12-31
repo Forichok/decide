@@ -652,6 +652,9 @@ test("a slow server that dies while a rival waits for it: the rival takes over",
   // By now the rival has found the first server busy and waits for it; then the first one dies.
   await sleep(3_500);
   first.child.kill("SIGKILL");
+  // Keep the parent from reaping the child immediately. Its socket can close
+  // while the PID in the fresh lock still looks alive to the rival.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
   await exitOf(first.child);
   const rival = await second;
   assert.equal(rival.exited, null, rival.output.stdout + rival.output.stderr);

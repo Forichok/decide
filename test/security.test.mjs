@@ -491,7 +491,8 @@ test("a wait survives a restart that changed the token, and its ack lands (skipp
 
   process.kill(first.pid, "SIGKILL");
   await until(() => !alive(first.pid), "the server to die");
-  const second = await spawnServer(t, home);
+  // Exercise the new token at the same address even if the first server used a fallback port.
+  const second = await spawnServer(t, home, { env: { DECIDE_PORT: String(first.port) } });
   assert.equal(second.exited, null, second.output.stderr);
   notePid(second.pid);
   const fresh = await findServer(home);
