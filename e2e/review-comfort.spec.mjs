@@ -2,18 +2,27 @@ import { spawnSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 import { startDecide, writeFile, spec, pluginDir } from './helpers.mjs';
 import path from 'node:path';
-let d;
+let d, longProject;
 const review = { reviewers: { none: 'This fixture opens without agents.' }, previous: false, title: 'Comfort', summary: 'Two places.', chapters: [{ id: 'all', title: 'Code', summary: 'Read it.', hunks: ['a.mjs'] }] };
+function prepareProject(project, base, change) {
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {cwd: project, encoding: 'utf8'});
+    if (r.status !== 0) throw r.error ?? Error(r.stderr);
+  };
+  writeFile(project, 'a.mjs', base);
+  git('init', '-b', 'main');
+  git('add', '.'); git('commit', '-m', 'base');
+  git('checkout', '-b', 'feature');
+  writeFile(project, 'a.mjs', change);
+  git('add', '.'); git('commit', '-m', 'change');
+}
 test.beforeAll(async () => {
   d = await startDecide({name: 'comfort'});
-  const git = (...args) => {
-    const r = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {cwd: d.project, encoding: 'utf8'});
-    if (r.status) throw Error(r.stderr);
-  };
-  git('init', '-b', 'main');
   const content = (changed) => Array.from({length: 60}, (_, i) => i === 3 ? `const animal = "${changed ? 'dog' : 'cat'}";` : i === 48 ? (changed ? 'entirely rewritten' : 'old text') : `// line ${i + 1}`).join('\n') + '\n';
-  writeFile(d.project, 'a.mjs', content(false)); git('add', '.'); git('commit', '-m', 'base');
-  git('checkout', '-b', 'feature'); writeFile(d.project, 'a.mjs', content(true)); git('add', '.'); git('commit', '-m', 'change');
+  prepareProject(d.project, content(false), content(true));
+  // Coverage needs a full rewrite. Keep the two separate hunks intact for other tests.
+  longProject = path.join(d.dir, 'long-change');
+  prepareProject(longProject, content(false), Array.from({length: 100}, (_, i) => `const value${i} = 1;`).join('\n') + '\n');
 });
 test.afterAll(async () => d?.stop());
 async function open(page) {
@@ -203,18 +212,9 @@ test('legacy omitted reviewer roles appear in overview and approval warnings', a
 });
 
 
-function prepareLongChange() {
-  writeFile(d.project, 'a.mjs', Array.from({length: 100}, (_, i) => `const value${i} = 1;`).join('\n') + '\n');
-  for (const args of [['add', '.'], ['commit', '--allow-empty', '-m', 'long change']]) {
-    const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {cwd: d.project, encoding: 'utf8'});
-    expect(result.status, result.stderr).toBe(0);
-  }
-}
-
 test('a fully unfolded long change stays partial until every changed row has been exposed', async ({page}) => {
-  prepareLongChange();
   const spec = {...review, chapters: [{id: 'large', title: 'Long change', summary: 'Inspect all lines.', hunks: ['a.mjs']}]};
-  const r = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec, open: false});
+  const r = await d.must('POST', '/api/rounds', {project: longProject, mode: 'review', spec, open: false});
   await page.goto(r.url.replace("/#", "/?lang=en#"));
   const host = page.locator('#cr-ch-large .cr-hunk');
   await host.getByRole('button', {name: 'Whole file', exact: true}).click();
@@ -232,9 +232,8 @@ test('a fully unfolded long change stays partial until every changed row has bee
 
 
 test('coverage combines exact exposure before and after reloading a long change', async ({page}) => {
-  prepareLongChange();
   const spec = {...review, chapters: [{id: 'large', title: 'Long change', summary: 'Inspect all lines.', hunks: ['a.mjs']}]};
-  const r = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec, open: false});
+  const r = await d.must('POST', '/api/rounds', {project: longProject, mode: 'review', spec, open: false});
   await page.goto(r.url.replace('/#', '/?lang=en#'));
   async function visit(from, to) {
     const full = page.locator('.cr-full');
