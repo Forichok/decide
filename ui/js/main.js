@@ -23,7 +23,7 @@ import { showStopped } from "./stopped.js";
 import { renderJournal } from "./journal.js";
 import { renderSettings } from "./settings.js";
 import { bindKeys } from "./nav.js";
-import { closeOverlays, confirmCancel, openHelp, openReview, reviewKey, toast } from "./overlays.js";
+import { closeOverlays, confirmCancel, dismissRoundToast, openHelp, openReview, reviewKey, toast } from "./overlays.js";
 import { isResolved, recommendedIds } from "./logic.js";
 import { typeOf } from "./types/index.js";
 import { badgeCount, registerShell, setBadge, wrongPort } from "./pwa.js";
@@ -159,6 +159,7 @@ async function openRound(id) {
   history.replaceState(null, "", `#r=${data.id}`);
   app.projectDir = data.project || app.projectDir;
   app.seen.add(data.id);
+  dismissRoundToast(data.id);
   if (data.status === "pending") showRound(data);
   else showDone(data.id, data.result || { cancelled: true }, data.spec, data);
 }
@@ -474,7 +475,7 @@ function onState(st) {
   refreshInbox();
   const announce = () => {
     for (const r of fresh) {
-      toast(t("toast.newRound", r.title));
+      toast(t("toast.newRound", r.title), r.id);
       notifyNew(rowOf(r));
     }
   };

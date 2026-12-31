@@ -202,13 +202,15 @@ function proof(row) {
 // The entries under a heading per day, newest first (the server sends them in that order).
 function byDay(entries) {
   const out = [];
+  const format = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : undefined, { day: "numeric", month: "long", year: "numeric" });
   let day = null;
   for (const e of entries) {
-    const d = String(e.at || "").slice(0, 10);
-    if (d !== day) {
-      day = d;
-      const date = new Date(e.at);
-      out.push(h("h2.jp-day", {}, Number.isNaN(date.getTime()) ? d : date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })));
+    const date = new Date(e.at);
+    // The local date on the heading can differ from the UTC date in the journal.
+    const label = Number.isNaN(date.getTime()) ? String(e.at || "").slice(0, 10) : format.format(date);
+    if (label !== day) {
+      day = label;
+      out.push(h("h2.jp-day", {}, day));
     }
     out.push(item(e));
   }

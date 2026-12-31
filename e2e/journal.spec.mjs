@@ -31,6 +31,22 @@ test("the journal page lists answered rounds under their day", async ({ page }) 
   await expect(page.locator(".jp-day").first()).toContainText(String(new Date().getFullYear()));
 });
 
+const moscow = test.extend({ timezoneId: "Europe/Moscow", locale: "en-US", serviceWorkers: "block" });
+moscow("the Russian journal groups by the reader's midnight across New Year", async ({ page }) => {
+  await page.route("**/api/journal?*", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    // In Moscow these three answers arrived at 03:15, 00:15 and 23:45.
+    const times = ["2027-01-01T00:15:00Z", "2026-12-31T21:15:00Z", "2026-12-31T20:45:00Z"];
+    data.entries = times.map((at, i) => ({ ...data.entries[0], at, title: String(i) }));
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto(d.origin + "/?lang=ru#journal");
+  await expect(page.locator(".jp-item")).toHaveCount(3);
+  const rows = await page.locator(".jp-day, .jp-title").allTextContents();
+  expect(rows).toEqual([expect.stringMatching(/^1 января 2027/), "0", "1", expect.stringMatching(/^31 декабря 2026/), "2"]);
+});
+
 test("search narrows the list and an empty search says nothing found", async ({ page }) => {
   await journal(page);
   await page.locator(".jp-search").fill("storage");

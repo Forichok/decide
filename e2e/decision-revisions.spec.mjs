@@ -21,6 +21,8 @@ test("the owner changes one answer from the journal, sees only declared dependen
     await expect(page.locator(".task-return")).toContainText("Remaining words");
     await expect(page.locator(".task-return")).not.toContainText("Save a draft");
     await expect(page.locator(".answer-text")).toHaveValue("");
+    // The announcement of this very round must not cover the new answer.
+    expect(await page.locator("#toast.show").count()).toBe(0);
     await page.locator(".answer-text").fill("80 words");
     await page.locator(".bar-done").click();
     await page.locator("#overlay .btn.primary").click();
