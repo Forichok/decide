@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { startDecide, MOBILE } from "./helpers.mjs";
-import { until } from "./ui.mjs";
+import { dragTouch, until } from "./ui.mjs";
 
 let d;
 test.beforeAll(async () => {
@@ -213,29 +213,21 @@ test.describe("touch gestures", () => {
     data.cards[2].body = Array.from({ length: 20 }, (_, i) => `Offline requirement ${i + 1}. The app should work without internet.`).join("\n\n");
     const id = await open(page, data);
     const cdp = await page.context().newCDPSession(page);
-    const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-    const swipe = async (dx, dy = 0, end = "touchEnd") => {
-      const box = await (dy ? front(page).locator(".sw-card-body") : front(page).getByRole("heading")).boundingBox();
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      await touch("touchStart", [{ x, y }]);
-      for (const step of [0.25, 0.5, 0.75, 1]) await touch("touchMove", [{ x: x + dx * step, y: y + dy * step }]);
-      await touch(end, []);
-    };
-    await swipe(120, 0, "touchCancel");
+    const heading = front(page).getByRole("heading");
+    await dragTouch(cdp, heading, 120, 0, "touchCancel");
     await expect(front(page)).toHaveAttribute("data-card", "c1");
     await expect(front(page)).not.toHaveClass(/dragging|fly-/);
     expect((await d.round(id)).swipe.answers).toEqual({});
 
     // Measure the heading once the cancelled drag has sprung back.
     await expect(front(page)).toHaveCSS("transform", "none");
-    await swipe(120);
+    await dragTouch(cdp, heading, 120);
     await expect(front(page)).toHaveAttribute("data-card", "c2");
-    await swipe(-120);
+    await dragTouch(cdp, heading, -120);
     await expect(front(page)).toHaveAttribute("data-card", "c3");
 
     const scrollBody = front(page).locator(".sw-card-body");
-    await swipe(0, -135);
+    await dragTouch(cdp, scrollBody, 0, -135);
     await expect.poll(() => scrollBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(30);
     await expect(front(page)).toHaveAttribute("data-card", "c3");
     await expect.poll(async () => Object.fromEntries(Object.entries((await d.round(id)).swipe.answers).map(([card, a]) => [card, a.side])))

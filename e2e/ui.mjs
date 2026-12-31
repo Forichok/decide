@@ -7,6 +7,23 @@ export const opt = (page, qid, oid) => page.locator(`#q-${qid} .opt[data-oid="${
 export const saved = (page) => page.locator("#bar .bar-save");
 export const openMoreActions = (question) => question.locator('.action-more[aria-expanded="false"]').click();
 
+// End the drag at rest. Back-to-back CDP events can register as a fling,
+// in which case Chromium consumes the next tap to stop it. Timestamps are
+// in seconds. Move for 400 ms and hold for 200 ms before lifting the finger.
+export async function dragTouch(cdp, target, dx, dy = 0, end = "touchEnd") {
+  await expect(target).toBeInViewport();
+  const box = await target.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const start = Date.now() / 1000 - 0.6;
+  const send = (type, touchPoints, elapsed) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints, timestamp: start + elapsed });
+  await send("touchStart", [{ x, y }], 0);
+  for (const step of [0.25, 0.5, 0.75, 1]) {
+    await send("touchMove", [{ x: x + dx * step, y: y + dy * step }], step * 0.4);
+  }
+  await send(end, [], 0.6);
+}
+
 export async function clickAfterLayout(button, animatedAncestor) {
   if (animatedAncestor) await animatedAncestor.evaluate(async (element) => {
     await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
