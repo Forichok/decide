@@ -28,7 +28,10 @@ test.afterAll(async () => d?.stop());
 async function open(page) {
   const r = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec: review, open: false});
   await page.goto(r.url.replace("/#", "/?lang=en#"));
+  // A hash change leaves the previous review clickable until the new round loads.
+  await expect(page.locator('.ib-item.current')).toHaveAttribute('data-round', r.id);
   await page.locator('.cr-full').click();
+  await expect(page.locator('.cr-full')).toHaveText('Fold back');
   await expect(page.locator('.cr-hunk')).toHaveCount(2);
   return r.id;
 }
