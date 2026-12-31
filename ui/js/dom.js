@@ -28,6 +28,16 @@ function append(el, children) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+// WebKit can cancel a click if the text node under the pointer is replaced
+// between press and release. Keep it attached when a live label changes.
+export function setLabel(el, text) {
+  const node = el.firstChild;
+  const value = String(text);
+  if (node?.nodeType === Node.TEXT_NODE && !node.nextSibling) {
+    if (node.data !== value) node.data = value;
+  } else el.textContent = value;
+}
+
 const P = {
   rounds: '<rect x="3" y="7" width="15" height="14" rx="3"/><path d="M7 3h10a4 4 0 0 1 4 4v10"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>',

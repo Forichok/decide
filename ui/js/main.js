@@ -3,7 +3,7 @@
 // the review → submit flow. Swipe rounds mount their own screen (swipe.js).
 
 import { play } from "./motion.js";
-import { $, $$, icon } from "./dom.js";
+import { $, $$, icon, setLabel } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import * as net from "./net.js";
 import { answererName, cancelRound, download, getRound, getState, listen, offline, reopen } from "./net.js";
@@ -426,8 +426,8 @@ function syncRail() {
   rail.set(app.inbox, app.round?.id ?? app.done?.id ?? null);
   // The header's "Rounds · n" button, where the rail is a drawer.
   for (const b of $$(".inbox-btn")) {
-    $(".inbox-label", b).textContent = t("inbox.button", app.inbox.length);
-    $(".inbox-number", b).textContent = String(app.inbox.length);
+    setLabel($(".inbox-label", b), t("inbox.button", app.inbox.length));
+    setLabel($(".inbox-number", b), app.inbox.length);
     b.hidden = app.inbox.length < 2;
     b.closest(".eyebrow")?.classList.toggle("with-rounds", !b.hidden);
   }

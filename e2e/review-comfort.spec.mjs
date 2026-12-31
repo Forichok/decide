@@ -255,3 +255,36 @@ test('coverage combines exact exposure before and after reloading a long change'
   await visit(76, 156);
   await expect.poll(async () => (await d.round(r.id)).review.coverage.h1).toBe('opened');
 });
+
+test('the review inbox opens when its count changes during the click', async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await d.open(spec());
+  await open(page);
+  const target = page.locator('.ib-review-toggle');
+  await target.hover();
+  const label = await target.innerText();
+  await page.mouse.down();
+  await d.open(spec());
+  await expect(target).not.toHaveText(label);
+  await page.mouse.up();
+  await expect(target).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.rail-scrim')).toBeVisible();
+});
+
+test('marking a chapter still works when another chapter updates during the click', async ({page}) => {
+  const chapters = [
+    {id: 'first', title: 'First', hunks: ['a.mjs:1-10']},
+    {id: 'last', title: 'Last', hunks: ['a.mjs']},
+  ];
+  const { id } = await d.must('POST', '/api/rounds', {project: d.project, mode: 'review', spec: { ...review, chapters }, open: false});
+  await page.goto(`${d.origin}/?lang=en#r=${id}`);
+  const target = page.locator('#cr-ch-first .cr-ch-foot button');
+  await expect(page.locator('#cr-ch-first .cr-hunk')).toBeVisible();
+  await target.hover();
+  await page.mouse.down();
+  await d.must('POST', `/api/rounds/${id}/read`, {chapter: 'last', read: true});
+  await expect(page.locator('#cr-ch-last .cr-ch-foot button')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.up();
+  await expect(target).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => Object.keys((await d.round(id)).review.read).sort()).toEqual(['first', 'last']);
+});

@@ -2,7 +2,7 @@
 // an older server without that route gets rows derived from /api/state (inbox-logic.js).
 // The rail is a column beside the page on wide screens and a drawer (a sheet on a phone) below that.
 
-import { h, icon } from "./dom.js";
+import { h, icon, setLabel } from "./dom.js";
 import { t } from "./i18n.js";
 import { groups, progressOf, rowsFromState } from "./inbox-logic.js";
 
@@ -191,8 +191,9 @@ export function createInbox(env) {
     el.hidden = rows.length < 2;
     if (el.isConnected && !toggle.isConnected) el.before(toggle);
     toggle.hidden = !reviewMode || rows.length < 2;
-    toggle.textContent = t("inbox.reviewWaiting", g.open.length);
-    toggle.setAttribute("aria-label", t("inbox.reviewWaiting", g.open.length));
+    const waiting = t("inbox.reviewWaiting", g.open.length);
+    setLabel(toggle, waiting);
+    toggle.setAttribute("aria-label", waiting);
     document.body.classList.toggle("has-rail", rows.length >= 2);
     setDrawer(Boolean(opener) || (reviewMode && reviewOpen), reviewMode && !toggle.hidden && toggle.getClientRects().length ? toggle : null);
     // Keep the keyboard on the same action through a live update or a two-step dismissal.

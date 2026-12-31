@@ -8,7 +8,7 @@
 
 import { workingScope } from "./working-scope.js";
 import { liveTaskFlow, outdatedVerdictNotice } from "../task-flow.js";
-import { h, $, iconEl } from "../dom.js";
+import { h, $, iconEl, setLabel } from "../dom.js";
 import { t } from "../i18n.js";
 import { eyebrow } from "../header.js";
 import { modalOpen, openModal, toast } from "../overlays.js";
@@ -237,7 +237,7 @@ export function mountReview(round, env) {
     overview.querySelectorAll(".cr-finding").forEach(el => el.paint());
     const toggle = overview.querySelector(".cr-finding-toggle");
     if (toggle) {
-      toggle.textContent = t(s.showFindings ? "cr.reviewers.hide" : "cr.reviewers.show");
+      setLabel(toggle, t(s.showFindings ? "cr.reviewers.hide" : "cr.reviewers.show"));
       toggle.setAttribute("aria-pressed", String(s.showFindings));
     }
   };

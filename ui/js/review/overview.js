@@ -3,7 +3,7 @@
 // chapters on the left and the verdict bar at the bottom.
 
 import { issueCards } from "../issues/index.js";
-import { h, iconEl } from "../dom.js";
+import { h, iconEl, setLabel } from "../dom.js";
 import { t } from "../i18n.js";
 import { md, mdInline } from "../md.js";
 import { play } from "../motion.js";
@@ -193,7 +193,7 @@ export function renderRail(s) {
       const c = coverageCounts(s);
       // How many chapters are read is on the bar and in the ticks above: here only what the screen has shown.
       progress.replaceChildren(h("span", {}, t("cr.coverage.short", c.opened, c.total, c.part)));
-      full.textContent = s.fullLoading ? t("cr.fullLoading", s.loaded.size, rv.total) : t(s.full ? "cr.fullOff" : "cr.fullOn");
+      setLabel(full, s.fullLoading ? t("cr.fullLoading", s.loaded.size, rv.total) : t(s.full ? "cr.fullOff" : "cr.fullOn"));
       full.disabled = Boolean(s.fullLoading);
       full.setAttribute("aria-pressed", String(s.full));
       for (const [stop, node] of items) {
@@ -203,17 +203,17 @@ export function renderRail(s) {
         if (i < 0) continue;
         const read = Object.hasOwn(s.rv.read, id);
         node.classList.toggle("read", read);
-        node.querySelector(".n").textContent = read ? "✓" : i + 1;
+        setLabel(node.querySelector(".n"), read ? "✓" : i + 1);
         const badge = node.querySelector(".cr-open-findings");
         const open = findings.get(stop);
         badge.hidden = !open;
-        badge.textContent = open || "";
+        setLabel(badge, open || "");
         badge.title = open ? t("cr.reviewers.openCountLabel", open) : "";
         badge.setAttribute("aria-label", badge.title);
         const n = said.get(id) || 0;
         const mine = node.querySelector(".c");
         mine.hidden = !n;
-        mine.textContent = n || "";
+        setLabel(mine, n || "");
         mine.title = n ? t("cr.comments", n) : "";
         mine.setAttribute("aria-label", mine.title);
       }
@@ -265,7 +265,7 @@ export function renderBar(s) {
       ].filter(Boolean));
       const lead = s.suggested();
       finish.dataset.verdict = lead;
-      finish.textContent = t(`cr.v.${lead}`) + "…";
+      setLabel(finish, t(`cr.v.${lead}`) + "…");
       s.route.paint();
     },
   };
