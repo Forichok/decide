@@ -12,6 +12,40 @@ test.afterEach(async () => d?.stop());
 
 const named = (title, extra = {}) => spec({ title, ...extra });
 
+const routedTest = test.extend({ serviceWorkers: "block" });
+for (const late of ["round refresh", "submit response"]) {
+  routedTest(`the journal stays open when a late ${late} arrives`, async ({ page }) => {
+    const id = await d.open(named("Publishing", { questions: [{ id: "limit", title: "Word limit", type: "text" }] }));
+    await openRound(page, d, id);
+    // Either the state stream or the submission itself can bring the result first.
+    const submitting = late === "submit response";
+    const path = `/api/rounds/${id}`;
+    const url = d.origin + path + (submitting ? "/submit" : "");
+    let hold;
+    const pending = new Promise(resolve => { hold = resolve; });
+    await page.route(url, route => hold(route), { times: 1 });
+    if (submitting) {
+      await page.locator(".answer-text").fill("80 words");
+      await page.locator(".bar-done").click();
+      await page.locator("#overlay .btn.primary").click();
+    } else {
+      await d.must("POST", path + "/submit", { answers: { limit: { text: "80 words" } } });
+    }
+    const route = await pending;
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    if (submitting) await expect(page.locator(".sum-a")).toContainText("80 words");
+    await page.locator(".jr-btn").click();
+    await expect(page.locator(".jp-digest")).toHaveCount(1);
+    const received = page.waitForResponse(url);
+    await route.fulfill({ response });
+    await (await received).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.locator("#main").getAttribute("data-screen")).toBe("journal");
+    await expect(page).toHaveURL(/#journal$/);
+  });
+}
+
 test("the rail lists every waiting round with project, title and progress", async ({ page }) => {
   const a = await d.open(named("First round"));
   await d.open(named("Second round"));

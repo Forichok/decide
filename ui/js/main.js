@@ -36,9 +36,9 @@ const app = {
   connected: false,
   view: "boot", // round | done | idle | journal
   round: null, // mounted round, see round.js
+  opening: null, // the round request that can still replace the current page
   done: null, // { id, result } while the done screen is shown
   seen: new Set(),
-  sending: false,
   closing: null, // "failed" after a Close tab the browser refused, else null
   inbox: [], // the rail's rows, see inbox.js
   advance: null, // seconds until Done goes on to the next round, or null
@@ -127,7 +127,7 @@ function env() {
     download,
     reopen: () => app.done && (reopen(), openRound(app.done.id)),
     leaveJournal,
-    finished: (id, result) => showDone(id, result),
+    finished: finishRound,
     go,
     submit: review,
     cancel,
@@ -140,19 +140,22 @@ function env() {
 // An explicit screen keeps layout independent of descendant mutations
 // while the browser replaces a whole round, menu or receipt.
 function showView(view, screen = view) {
+  app.opening = null;
   app.view = view;
   $("#main").dataset.screen = screen;
 }
 
-async function openRound(id, fallback = false) {
+async function openRound(id) {
+  const request = { id };
+  app.opening = request;
   let data;
   try {
     data = await getRound(id);
   } catch {
-    const next = fallback && app.state.rounds.find((r) => r.id !== id);
-    if (next) return openRound(next.id, false);
+    if (app.opening !== request) return;
     return showIdle(t("idle.badRound", id));
   }
+  if (app.opening !== request) return;
   history.replaceState(null, "", `#r=${data.id}`);
   app.projectDir = data.project || app.projectDir;
   app.seen.add(data.id);
@@ -175,6 +178,16 @@ function showRound(data) {
   syncRail();
   // Fade content only on navigation. No transforms on ancestors of fixed bars.
   play($("#main"), { opacity: [.62, 1] }, { duration: 180 });
+}
+
+// The state stream and the submit response can each deliver the receipt.
+// The later one must leave the reader where they went after the first.
+function currentRound(id) {
+  return app.round?.id === id && (!app.opening || app.opening.id === id);
+}
+
+function finishRound(id, result) {
+  if (currentRound(id)) showDone(id, result);
 }
 
 function showDone(id, result, spec = null, delivery = null) {
@@ -467,7 +480,10 @@ function onState(st) {
   };
   if (app.view === "round") {
     const current = st.rounds.find((r) => r.id === app.round.id);
-    if (!current) return openRound(app.round.id, false);
+    if (!current) {
+      if (!app.opening) return openRound(app.round.id);
+      return;
+    }
     if (app.round.setListening) app.round.setListening(current.listening !== false);
     else updatePresence(current.listening !== false);
     refreshTabs();
@@ -541,7 +557,7 @@ function rerenderStatic() {
 
 // ---- review, submit, cancel
 function review() {
-  if (app.view !== "round" || app.sending) return;
+  if (app.view !== "round" || app.round.sending) return;
   // A swipe deck and a code review have their own way to end.
   if (app.round.finish) return app.round.finish();
   if (app.round.focusPendingEdit?.()) return;
@@ -562,8 +578,8 @@ function showAnswerReview(r, name) {
 
 async function send(fill, name, reviewed) {
   const r = app.round;
-  if (!r || app.sending) return;
-  app.sending = true;
+  if (!r || r.sending) return;
+  r.sending = true;
   try {
     // A flag or an answer still on its way lands first: the server adds the flags to the answers it sends.
     await store.flush();
@@ -573,12 +589,13 @@ async function send(fill, name, reviewed) {
     // Another tab or a patch can change the branch while the dialog is open.
     if (latest.open.some(q => q.mine && !q.optional) || reviewKey(latest, r.comment().trim()) !== reviewed) return showAnswerReview(r, name);
     const res = await r.submit({ ...r.payload(latest.answers), ...(offline ? { name } : {}) });
-    showDone(r.id, res.result);
+    if (r === app.round) finishRound(r.id, res.result);
   } catch (e) {
-    if (e.status === 409) openRound(r.id, false);
+    if (r !== app.round || !currentRound(r.id)) return;
+    if (e.status === 409) openRound(r.id);
     else toast(t("toast.sendFailed"));
   } finally {
-    app.sending = false;
+    r.sending = false;
   }
 }
 
@@ -588,9 +605,10 @@ function cancel() {
   confirmCancel(async () => {
     try {
       const res = await cancelRound(id);
-      showDone(id, res.result || { cancelled: true });
+      finishRound(id, res.result || { cancelled: true });
     } catch (e) {
-      if (e.status === 409) openRound(id, false);
+      if (!currentRound(id)) return;
+      if (e.status === 409) openRound(id);
       else toast(t("toast.cancelFailed"));
     }
   });
