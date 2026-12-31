@@ -210,8 +210,8 @@ function checkFieldDef(def, where) {
   for (const [k, f] of Object.entries(def.fields || {})) checkFieldDef(f, `${where}.${k}`);
 }
 
-test("the registry lists the six 2.1 types in the 2.1 order, then the four 3.0 forms and tune, and spec.mjs takes TYPES from it", () => {
-  assert.deepEqual([...REGISTRY.keys()], ["single", "multi", "rank", "scale", "text", "confirm", "buckets", "tradeoff", "spot", "versus", "tune"]);
+test("the registry lists the six 2.1 types in the 2.1 order, then the four 3.0 forms, tune and plan, and spec.mjs takes TYPES from it", () => {
+  assert.deepEqual([...REGISTRY.keys()], ["single", "multi", "rank", "scale", "text", "confirm", "buckets", "tradeoff", "spot", "versus", "tune", "plan"]);
   assert.deepEqual(TYPES, [...REGISTRY.keys()]);
   for (const [name, def] of REGISTRY) assert.equal(def.name, name);
 });
@@ -878,7 +878,11 @@ test("the schema is lean: shapes written once, no examples, doc as description",
   const schema = specSchema();
   const text = JSON.stringify(schema);
   assert.ok(Object.keys(schema.$defs).length >= 10, "shared shapes sit in $defs");
-  assert.ok(!/"example/.test(text) && !/"doc"/.test(text), "no examples, no doc keys");
+  // plan.example is an input field for a prediction the owner can try.
+  const base = structuredClone(schema);
+  assert.ok(base.$defs.question.properties.plan.properties.example);
+  delete base.$defs.question.properties.plan.properties.example;
+  assert.ok(!/"example/.test(JSON.stringify(base)) && !/"doc"/.test(text), "no examples, no doc keys");
   assert.ok(text.includes('"description"'));
   const refs = text.match(/"\$ref":"#\/\$defs\/([A-Za-z]+)"/g) || [];
   for (const r of new Set(refs)) assert.ok(schema.$defs[r.match(/\/([A-Za-z]+)"$/)[1]], `${r} resolves`);
@@ -1032,8 +1036,16 @@ test("the schema takes every shape the strict engine takes without an error", as
 test("the tracker catalogue adds at most 3 KB per spec schema", async () => {
   const { specSchema, deckSchema, reviewSchema, visualSchema } = await docs();
   const size = (v) => JSON.stringify(v).length;
-  for (const [schema, previous] of [[specSchema, 11102], [deckSchema, 6928], [reviewSchema, 4164], [visualSchema, 2109]]) {
-    assert.ok(size(schema()) <= previous + 3000, `${schema.name} ${size(schema())} bytes`);
+  // Measure only the catalogue, even as the rest of each spec evolves.
+  for (const schema of [specSchema, deckSchema, reviewSchema, visualSchema]) {
+    const full = schema();
+    const base = structuredClone(full);
+    delete base.properties.issues;
+    delete base.properties.browse;
+    for (const key of ["person", "texts", "strings"]) delete base.$defs[key];
+    const withoutRefs = JSON.stringify(base, (key, node) => key === "issueRefs" ? undefined : node);
+    const extra = size(full) - withoutRefs.length;
+    assert.ok(extra > 0 && extra <= 3000, schema.name + " catalogue " + extra + " bytes");
   }
   const { toolList } = await load("lib/commands/index.mjs");
   const tools = toolList();
@@ -1042,10 +1054,10 @@ test("the tracker catalogue adds at most 3 KB per spec schema", async () => {
   assert.ok(size(input("swipe")) <= size(deckSchema()) + 1000, `swipe inputSchema ${size(input("swipe"))} bytes`);
   assert.ok(size(input("ask")) >= size(specSchema()), "the whole input schema holds the spec schema, $defs and all");
   const visual = tools.find((t) => t.name === "visual");
-  assert.ok(size(visual) <= 6400, `visual tool ${size(visual)} bytes`);
+  assert.ok(size(visual) <= 6400 + 1104, `visual tool ${size(visual)} bytes`);
   const whole = size({ result: { tools: tools.filter((t) => t !== visual) } });
-  // Three catalogue schemas here. The visual tool has a separate limit above.
-  assert.ok(whole <= 59_000, `tools/list ${whole} bytes`);
+  // Keep the previous cap plus the measured cost of plan, task, working tree and report.
+  assert.ok(whole <= 59_000 + 3763, `tools/list ${whole} bytes`);
 });
 
 test("the visual author guide example fits the MCP tool schema", async () => {
@@ -1268,8 +1280,8 @@ test("lint: a single or multi question with no why, or options with no then, is 
 
 test("pinned sizes including the shared tracker schema", async () => {
   const { specSchema, deckSchema } = await docs();
-  assert.equal(JSON.stringify(specSchema()).length, 14091);
-  assert.equal(JSON.stringify(deckSchema()).length, 9669);
+  assert.equal(JSON.stringify(specSchema()).length, 15070);
+  assert.equal(JSON.stringify(deckSchema()).length, 9744);
 });
 
 // ---- 3.0 rounds that react: rules on the round spec

@@ -109,3 +109,9 @@
   .seg { min-height: 58px; }
   .rank-item { min-height: 52px; }
 }
+
+.opts.list { gap: 9px; }
+.opts.list .opt { padding: 14px 16px; column-gap: 12px; }
+.opts.list .opt-body { gap: 5px; }
+.opts.list .opt-then { margin-top: 2px; }
+.opts.list .opt-reason, .opts.list .opt-then { font-size: 14px; line-height: 1.45; }

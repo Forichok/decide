@@ -40,6 +40,7 @@ export const isAnswered = (q, a) => Boolean(a) && (isReadyFlag(a.flag) || typeOf
 
 // A question marked mine waits for the user's own answer: handing it to the agent doesn't resolve it.
 export function isResolved(q, a) {
+  if (a?.flag === "explain" && ((q.type === "plan" && (a.planDraft || a.planAction)) || q.amends)) return false;
   if (q.mine && a?.flag === "delegate") return isAnswered(q, a);
   return q.optional || Boolean(a?.flag) || isAnswered(q, a);
 }
@@ -234,6 +235,16 @@ export function describe(q, r, w = WORDS) {
 }
 
 // What the agent reads after the arrow for one answered question (the journal's record says the same).
+// The compact result omits the page's empty fields and touched markers.
+// Reuse each type's completeness rule without filling in default choices.
+export function decided(q, answer) {
+  if (!answer) return false;
+  if (answer.flag) return answer.flag === "delegate" && !q.mine;
+  if (q.type === "rank") return answer.touched !== false && !!answer.order?.length;
+  if (q.type === "tune") return !!answer.values && (!!answer.picked || !answer.candidates?.length);
+  return typeOf(q).isAnswered(q, { selected: [], text: "", other: "", pairs: [], ...answer });
+}
+
 export const answerText = (q, r) => `${describe(q, r)}${q.mine && r?.flag === "skip" ? " (theirs to decide: don't pick for them)" : ""}`;
 
 export function digest(spec, result) {

@@ -138,6 +138,8 @@ export const askAgent = (id, question, text) =>
 export const getMap = (round = "", project = "", lang = "en") =>
   fetch(`/api/map?${new URLSearchParams({ lang, ...(round && { round }), ...(project && { project }) })}`, { cache: "no-store" }).then(json);
 
+export const reviseAnswer = (project, decision, lang) => post("/api/journal/revise", { project, decision, lang });
+
 export const getJournal = (q = "", limit = 30, { mode = "", status = "", project = "" } = {}) =>
   fetch(`/api/journal?${new URLSearchParams({ limit: String(limit), q, ...(mode && { mode }), ...(status && { status }), ...(project && { project }) })}`, { cache: "no-store" }).then(json);
 
@@ -236,16 +238,26 @@ function fileKey(scope) {
   try { return localStorage.getItem(fileKeyName(scope)); } catch { return null; }
 }
 
-export const reviewFile = (id, path, side) => {
+function reviewHeaders(id) {
   const headers = {};
   const home = fileKey("*");
   const round = fileKey(id);
   if (round) headers["x-decide-review-key"] = round;
   if (home) headers["x-decide-home-files"] = home;
+  return headers;
+}
+
+export const includeInReview = (id, version, files) =>
+  fetch("/api/rounds/" + id + "/include", {
+    method: "POST", headers: { ...WRITE, ...reviewHeaders(id) }, body: JSON.stringify({ version, files }),
+  }).then(json);
+
+export const reviewFile = (id, path, side) => {
+  const headers = reviewHeaders(id);
   return fetch(`/api/rounds/${id}/file?${new URLSearchParams({ path, side })}`, { headers, cache: "no-store" }).then(json);
 };
 // Keep small decisions in flight across an immediate reload.
-export const visualAction = (id, body) => post(`/api/rounds/${id}/visual`, body, { keepalive: ["check", "gap", "decision"].includes(body.op) });
+export const visualAction = (id, body) => post(`/api/rounds/${id}/visual`, body, { keepalive: ["check", "gap", "decision", "resolve", "verify", "recheck"].includes(body.op) });
 export const reviewComment = (id, body) => post(`/api/rounds/${id}/comment`, body);
 export const reviewUncomment = (id, comment) => post(`/api/rounds/${id}/uncomment`, { id: comment });
 export const reviewRead = (id, chapter, read) => post(`/api/rounds/${id}/read`, { chapter, read });

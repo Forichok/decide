@@ -84,10 +84,10 @@ const logOf = (home, dir, id) => {
 
 // ---- the table
 
-test("lib/tools.mjs and lib/commands.mjs are gone; the table has the sixteen commands plus patch, review, outline and visual", () => {
+test("lib/tools.mjs and lib/commands.mjs are gone; the table has the sixteen commands plus patch, review, outline, visual and report", () => {
   assert.equal(existsSync(path.join(pluginDir, "lib/tools.mjs")), false);
   assert.equal(existsSync(path.join(pluginDir, "lib/commands.mjs")), false);
-  assert.deepEqual(names, ["ask", "swipe", "wait", "push", "explain", "screenshot", "history", "supersede", "adr", "export", "import", "lint", "stop", "open", "notice", "rules", "patch", "review", "outline", "visual"]);
+  assert.deepEqual(names, ["ask", "swipe", "wait", "push", "explain", "screenshot", "history", "supersede", "adr", "export", "import", "lint", "stop", "open", "notice", "rules", "patch", "review", "outline", "visual", "report"]);
   for (const c of COMMANDS) {
     assert.equal(typeof c.summary, "string", c.name);
     assert.equal(typeof c.run, "function", c.name);
@@ -96,9 +96,9 @@ test("lib/tools.mjs and lib/commands.mjs are gone; the table has the sixteen com
   }
 });
 
-test("swipe, push, lint, stop and visual exist as MCP tools and as CLI commands; open and notice are CLI only", () => {
+test("swipe, push, lint, stop, visual and report exist as MCP tools and as CLI commands; open and notice are CLI only", () => {
   const tools = toolList().map((t) => t.name);
-  for (const name of ["swipe", "push", "lint", "stop", "visual"]) {
+  for (const name of ["swipe", "push", "lint", "stop", "visual", "report"]) {
     assert.ok(tools.includes(name), `${name} is a tool`);
     assert.equal(parseArgv([name, ...(name === "push" ? ["1-abc"] : [])], { cwd: "/x" }).command, name, `${name} is a CLI command`);
   }
@@ -108,16 +108,21 @@ test("swipe, push, lint, stop and visual exist as MCP tools and as CLI commands;
   }
 });
 
-test("tools/list has the eleven 2.1 tools plus lint, stop, rules, patch, review, outline and visual", () => {
+test("tools/list has the eleven 2.1 tools plus lint, stop, rules, patch, review, outline, visual and report", () => {
   const tools = toolList();
-  assert.deepEqual(tools.map((t) => t.name), [...surface.tools.map((t) => t.name), "lint", "stop", "rules", "patch", "review", "outline", "visual"]);
+  assert.deepEqual(tools.map((t) => t.name), [...surface.tools.map((t) => t.name), "lint", "stop", "rules", "patch", "review", "outline", "visual", "report"]);
   const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
   for (const old of surface.tools) {
     const now = tools.find((t) => t.name === old.name);
     assert.deepEqual(now.inputSchema.required ?? [], old.name === "explain" ? ["round", "text"] : old.inputSchema.required ?? [], `${old.name}: required`);
     // 3.0 added one parameter to export, last: outside (a file outside the project).
     // 3.0 also added push's reason and keepAnswers (push runs through the patch engine).
-    const added = old.name === "export" ? ["outside"] : old.name === "explain" ? ["patch", "choice", "issueRefs"] : old.name === "push" ? ["reason", "keepAnswers"] : [];
+    const added = {
+      export: ["outside"],
+      explain: ["patch", "choice", "issueRefs", "recheck"],
+      push: ["reason", "keepAnswers"],
+      history: ["task", "stage"],
+    }[old.name] || [];
     assert.deepEqual(Object.keys(now.inputSchema.properties), [...Object.keys(old.inputSchema.properties), ...added], `${old.name}: parameter names, in order`);
     if (old.name === "ask" || old.name === "swipe") {
       assert.ok(now.description.startsWith(old.description), `${old.name}: description starts as before`);
@@ -133,11 +138,8 @@ test("tools/list has the eleven 2.1 tools plus lint, stop, rules, patch, review,
       else if (old.name === "export") assert.equal(now.description, old.description.replace("Pass round to export an open round, or spec/specPath to export without opening a page. Then end your turn; when the files come back, call import.", "Pass round to export an open round, or spec/specPath to export directly. For questions, wait for the files and call import. A browse collection includes all issues for offline reading and produces no answers."));
       else if (old.name === "wait") assert.equal(now.description, old.description.replace("or a question the user asked you (answer it with explain, then wait again),", "or a question the user asked you (answer it with explain, then wait again), or a round message (follow its instructions),"));
       else assert.equal(now.description, old.description, `${old.name}: description`);
-      const { outside: _added, ...kept } = now.inputSchema.properties;
-      // 3.0 added explain's optional patch.
-      const { patch: _patch, choice: _choice, issueRefs: _refs, ...keptExplain } = now.inputSchema.properties;
-      const { reason: _reason, keepAnswers: _keep, ...keptPush } = now.inputSchema.properties;
-      const props = old.name === "export" ? kept : old.name === "explain" ? keptExplain : old.name === "push" ? keptPush : now.inputSchema.properties;
+      const props = { ...now.inputSchema.properties };
+      for (const key of added) delete props[key];
       const expected = structuredClone(old.inputSchema);
       if (old.name === "push") expected.properties.brief.items.properties.issueRefs = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] };
       assert.equal(canon({ ...now.inputSchema, properties: props, ...(old.name === "explain" ? { required: old.inputSchema.required } : {}) }), canon(expected), `${old.name}: schema`);

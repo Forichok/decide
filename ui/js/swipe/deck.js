@@ -7,7 +7,7 @@ import { t } from "../i18n.js";
 import { play } from "../motion.js";
 import { FACETS } from "../question.js";
 import { backCard, frontCard } from "./card.js";
-import { confirmFinish, endCard } from "./end.js";
+import { endCard } from "./end.js";
 import { animateFrom, depart, discard, pose } from "./motion.js";
 
 const PRELOAD = 2; // cards behind the front one whose media loads ahead
@@ -31,7 +31,7 @@ export function createDeck(s) {
     keyBtn("right", "→", t("sw.keyRight"), () => s.answer("right")),
   );
   const foot = h("div.sw-foot");
-  const stopBtn = h("button.btn.ghost.sw-stop", { type: "button", onclick: () => confirmFinish(s), html: `${t("sw.enough")}<kbd>Esc</kbd>` });
+  const stopBtn = h("button.btn.ghost.sw-stop", { type: "button", "aria-haspopup": "dialog", onclick: (event) => s.finish(event), html: `${t("sw.enough")}<kbd>Esc</kbd>` });
   const doneBanner = h("div.sw-banner", { hidden: true });
   let frontSig = null; // the front card is rebuilt only when what it shows changes
   let endSig = null; // the same for the end-of-deck card
@@ -53,7 +53,9 @@ export function createDeck(s) {
     const q = s.queue();
     const top = q[0];
     doneBanner.hidden = !(deck.done && top);
-    if (deck.done && top) doneBanner.replaceChildren(h("span", {}, t("sw.doneEarly")), h("button.btn.primary.sm", { type: "button", onclick: () => confirmFinish(s) }, t("sw.finish")));
+    if (!doneBanner.hidden && !doneBanner.firstChild) {
+      doneBanner.append(h("span", {}, t("sw.doneEarly")), h("button.btn.primary.sm", { type: "button", "aria-haspopup": "dialog", onclick: s.finish }, t("sw.finish")));
+    }
     const old = $(".sw-card.front", stack);
     const oldEnd = $(".sw-end", stack);
     const active = document.activeElement;

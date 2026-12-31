@@ -1,6 +1,7 @@
 // brief.js — the brief the agent keeps rewriting: decisions, risks, problems, open questions, notes,
 // and the answers it has not folded in yet. On the left of the deck; on a phone it folds into a bar.
 
+import { taskFlow } from "../task-flow.js";
 import { h, icon } from "../dom.js";
 import { t } from "../i18n.js";
 import { issueCards } from "../issues/index.js";
@@ -8,6 +9,7 @@ import { briefGroups } from "../brief.js";
 import { answerText } from "./card.js";
 
 export function createBrief(s) {
+  const task = taskFlow(s.round);
   const body = h("div.sw-brief-body");
   const toggle = h("button.sw-brief-toggle", {
     type: "button", "aria-label": t("sw.brief"), "aria-expanded": "false", onclick: () => setOpen(!el.classList.contains("open")),
@@ -59,6 +61,7 @@ export function createBrief(s) {
     body.replaceChildren(
       ...[
         h("div.sw-brief-head", {}, h("div.sw-brief-label", {}, t("sw.brief")), deck.goal && h("h2.sw-goal", {}, deck.goal)),
+        task,
         issueCards(deck),
         ...groups,
         fresh,

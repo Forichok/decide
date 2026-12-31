@@ -1,6 +1,7 @@
 // done.js — the screen after Done: what happened to the answers, the next round, and the answers
 // themselves as a readable summary (question → answer in words, notes, files), not the raw digest.
 
+import { receipt } from "./receipt.js";
 import { h, icon } from "./dom.js";
 import { t } from "./i18n.js";
 import { mdInline } from "./md.js";
@@ -10,6 +11,7 @@ import { answerIssues, issueCards, issueCollection } from "./issues/index.js";
 import { summarize } from "./summary.js";
 import { doneActions } from "./actions.js";
 import { ruleButtons } from "./settings.js";
+import { play } from "./motion.js";
 
 const words = () => ({
   t,
@@ -25,24 +27,17 @@ const words = () => ({
   condition: (text) => t("sum.condition", text),
 });
 
-// Inbox delivery updates redraw the summary. Keep the reader, filters and
-// relation stack with this visit to the round.
-const archives = new WeakMap();
-
 function summaryCard(spec, result, env = {}) {
   if (!result || result.cancelled || result.dismissed) return null;
   if (spec?.browse) {
-    if (archives.has(spec)) return archives.get(spec);
     const body = h("div.browse-archive");
-    const archive = h("details.sum", {
+    return h("details.sum", {
       ontoggle: e => {
         if (!e.currentTarget.open) return;
         env.stay?.();
         if (!body.hasChildNodes()) body.append(issueCollection());
       },
     }, h("summary", {}, spec.title, " · ", t("browse.count", spec.issues.length)), body);
-    archives.set(spec, archive);
-    return archive;
   }
   if (result.mode === "swipe") return swipeSummary(spec, result);
   if (result.mode === "visual") return visualSummary(result, spec, env.stay);
@@ -59,7 +54,7 @@ function summaryCard(spec, result, env = {}) {
       r.note && h("div.sum-note", { html: icon("pen") }, h("span", {}, r.note)),
       r.files.length > 0 && h("div.sum-files", { html: icon("clip") }, h("span", {}, r.files.join(", "))),
       r.pins.map((p) => h("div.sum-files", { html: icon("pointer") }, h("span", {}, `${p.file}: ${p.text}`))),
-      !env.offline && ruleButtons(env.project, r),
+      !env.offline && questions.get(r.id)?.type !== "plan" && ruleButtons(env.project, r),
     ),
   );
   const raw = result.digest && h("details.sum-raw", {}, h("summary", {}, t("sum.raw")), h("pre.done-digest", {}, result.digest));
@@ -141,93 +136,132 @@ function reviewCard(result, env) {
           ),
         ),
       ),
-    result.digest && h("details.sum-raw", {}, h("summary", {}, t(env.delivery?.delivered === false ? "cr.done.rawPending" : "sum.raw")), h("pre.done-digest", {}, result.digest)),
+    result.digest && h("details.sum-raw", {}, h("summary"), h("pre.done-digest", {}, result.digest)),
   );
 }
 
 const REVIEW_STATES = ["sent", "handing", "saved"];
 
-// result: the round's result; env.spec: its spec, when the page has it.
-// env.delivery: { delivered, listening }; env.nextRound: the inbox row to go to, or null;
-// env.advance: seconds until the page goes there by itself, or null.
-export function renderDone(result, env) {
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+export function mountDone(result, env) {
   const cancelled = result?.cancelled || result?.dismissed;
-  const next = env.nextRound;
-  const { delivered = true, listening = false } = env.delivery || {};
   const browsed = !cancelled && env.spec?.browse;
   const reviewed = ["review", "visual"].includes(result?.mode);
-  const state = cancelled ? "cancelled" : env.offline ? "file" : delivered ? "sent" : reviewed ? "saved" : listening ? "handing" : "saved";
   const approved = result?.verdict === "approve" &&
     !result.comments?.some(c => c.kind === "fix") &&
     !result.reviewers?.findings?.some(f => f.decision === "fix") &&
     !result.decisions?.some(d => d.answer === "no") &&
     !result.resolved?.some(r => r.owner === "notFixed");
-  const ring = { cancelled: ".cancel", sent: "", handing: ".handing", saved: ".saved", file: "" }[state];
-  const line = state === "saved" && pasteLine(env.currentId || result?.round || "");
-  const action = env.offline
-    ? h(
-        "div.close-row",
-        {},
-        !cancelled && h("button.btn.primary", { type: "button", onclick: env.download, html: `${icon("download")}${t("done.downloadAgain")}` }),
-        h("button.btn", { type: "button", onclick: env.reopen, html: `${icon("pen")}${t("done.change")}` }),
-      )
-    : next
-      ? h(
-          "div.next-row",
-          {},
-          h("button.btn.primary", { type: "button", onclick: () => env.switchTo(next.id), html: `${t("done.next", next.title)}${icon("arrow")}` }),
-          countdown(env, "done.advance"),
-        )
-      : state === "handing"
-        ? h("div.waiting", {}, h("span.pulse"), t("done.handingWait"))
-        : state === "sent" || cancelled
-          ? closer(env, reviewed && state === "sent")
-          : null;
-  return h(
+  const unsettled = env.spec?.questions?.some(q => {
+    const answer = result?.answers?.[q.id];
+    if (q.amends) return !answer?.text || answer.flag || answer.auto;
+    return q.type === "plan" && (answer?.planAction !== "approve" || answer.flag);
+  });
+  const actions = !env.offline && !cancelled && env.currentId && !reviewed && !unsettled && !browsed && doneActions(env.currentId);
+  const ring = h("div.ring");
+  const title = h("h2");
+  const subtitle = h("p.done-sub");
+  const deliveryStatus = !env.offline && !cancelled && !browsed && receipt(env.delivery);
+  const reviewNext = reviewed && h("p.cr-done-next", { hidden: true }, t(approved ? "cr.done.complete" : "cr.done.agentNext"));
+  const recovery = h("div.paste-line.block", {}, h("code", {}, pasteLine(env.currentId || result?.round || "")),
+    h("button.btn.primary", { type: "button", onclick: env.copyNudge, html: `${icon("clip")}${t("done.copy")}` }));
+  const actionSlot = document.createComment("Done actions");
+  const card = h("div.done-card", { class: deliveryStatus && "with-receipt" }, ring, title, subtitle, deliveryStatus, reviewNext, actionSlot);
+  if (env.offline) {
+    card.append(h("div.close-row", {},
+      !cancelled && h("button.btn.primary", { type: "button", onclick: env.download, html: `${icon("download")}${t("done.downloadAgain")}` }),
+      h("button.btn", { type: "button", onclick: env.reopen, html: `${icon("pen")}${t("done.change")}` })));
+  }
+  const updateActions = env.offline ? null : onlineActions(actionSlot, env);
+  const summary = summaryCard(env.spec, result, env);
+  const rawLabel = result?.mode === "review" && summary?.querySelector(".sum-raw summary");
+  const el = h(
     "section.done-view",
     {},
     eyebrow(env),
-    h(
-      "div.done-card",
-      {},
-      h(`div.ring${ring}`, { html: icon(cancelled ? "x" : state === "sent" ? "check" : state === "saved" ? "alert" : "arrow") }),
-      h("h2", {}, t(browsed ? "browse.closed" : reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}` : `done.${state}`)),
-      h("p.done-sub", {}, browsed ? t("browse.closedSub") : state === "file" ? t("done.fileSub", result.file) : t(reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}Sub` : `done.${state}Sub`)),
-      reviewed && state === "sent" && h("p.cr-done-next", {}, t(approved ? "cr.done.complete" : "cr.done.agentNext")),
-      line &&
-        h(
-          "div.paste-line.block",
-          {},
-          h("code", {}, line),
-          h("button.btn.primary", { type: "button", onclick: env.copyNudge, html: `${icon("clip")}${t("done.copy")}` }),
-        ),
-      action,
-    ),
+    card,
     !browsed && issueCards(env.spec, { compact: true }),
-    summaryCard(env.spec, result, env),
-    // Export and ADR are for decisions: a review's verdict is neither.
-    !env.offline && !cancelled && env.currentId && !reviewed && !env.spec?.browse && doneActions(env.currentId),
-    !env.offline && journalPanel({ skip: env.currentId }),
+    summary,
+    actions,
+    !env.offline && journalPanel({ skip: env.currentId, project: env.project }),
     credit(),
   );
+  let state;
+  return {
+    el,
+    get canSaveAdr() { return actions && !actions.hidden; },
+    update(current) {
+      if (actions) actions.hidden = current.delivery?.canSaveAdr === false;
+      const { delivered = true, listening = false } = current.delivery || {};
+      const nextState = cancelled ? "cancelled" : current.offline ? "file" : delivered ? "sent" : reviewed ? "saved" : listening ? "handing" : "saved";
+      if (state !== nextState) {
+        state = nextState;
+        ring.className = { cancelled: "ring cancel", sent: "ring arrived", handing: "ring handing", saved: "ring saved", file: "ring arrived" }[state];
+        ring.innerHTML = icon(cancelled ? "x" : state === "sent" ? "check" : state === "saved" ? "alert" : "arrow");
+        play(ring, [{ scale: ".78", opacity: .35 }, { scale: "1.045", offset: .62 }, { scale: "1", opacity: 1 }], { duration: 355 });
+        const key = reviewed && REVIEW_STATES.includes(state) ? `cr.done.${state}` : `done.${state}`;
+        title.textContent = t(browsed ? "browse.closed" : key);
+        subtitle.textContent = browsed ? t("browse.closedSub") : state === "file" ? t("done.fileSub", result.file) : t(`${key}Sub`);
+        if (reviewNext) reviewNext.hidden = state !== "sent";
+        if (state === "saved") actionSlot.before(recovery);
+        else recovery.remove();
+        if (rawLabel) setText(rawLabel, t(delivered ? "sum.raw" : "cr.done.rawPending"));
+      }
+      if (deliveryStatus) deliveryStatus.update(current.delivery);
+      updateActions?.(current, state, reviewed);
+    },
+  };
 }
 
-function countdown(env, label) {
-  if (typeof env.advance !== "number") return null;
-  return [
-    h("span.next-count", {}, t(label, env.advance)),
-    h("button.link-btn", { type: "button", onclick: env.stay }, t("done.stay")),
-  ];
-}
+function onlineActions(slot, env) {
+  let action, notice, nextId;
+  const label = document.createTextNode("");
+  const next = h("button.btn.primary", { type: "button", onclick: () => env.switchTo(nextId), html: icon("arrow") });
+  next.prepend(label);
+  const nextRow = h("div.next-row", {}, next);
+  const close = h("button.btn", { type: "button", onclick: env.closeTab, html: `${icon("x")}${t("done.close")}` });
+  const closeRow = h("div.close-row", {}, close);
+  const handing = h("div.waiting", {}, h("span.pulse"), t("done.handingWait"));
+  const disconnected = h("div.waiting", {}, t("done.gone"));
+  const waiting = h("div.waiting", {}, h("span.pulse"), t("done.waiting"));
+  const failed = h("div.waiting", {}, t("done.closeFailed"));
+  const count = h("span.next-count");
+  const stay = h("button.link-btn", { type: "button", onclick: env.stay, "data-done-stay": "" }, t("done.stay"));
 
-function closer(env, reviewFinished = false) {
-  if (!env.connected && !reviewFinished) return h("div.waiting", {}, t("done.gone"));
-  return h(
-    "div.close-row",
-    {},
-    env.closing === "failed"
-      ? h("div.waiting", {}, t("done.closeFailed"))
-      : countdown(env, "done.closeIn") || (!reviewFinished && h("div.waiting", {}, h("span.pulse"), t("done.waiting"))),
-    h("button.btn", { type: "button", onclick: env.closeTab, html: `${icon("x")}${t("done.close")}` }),
-  );
+  return (current, state, reviewed) => {
+    const round = current.nextRound;
+    const reviewFinished = reviewed && state === "sent";
+    const canClose = state === "sent" || state === "cancelled";
+    const closer = current.connected || reviewFinished ? closeRow : disconnected;
+    const row = round ? nextRow : state === "handing" ? handing : canClose ? closer : null;
+    if (round) {
+      nextId = round.id;
+      const title = t("done.next", round.title);
+      if (label.data !== title) label.data = title;
+    }
+    if (action !== row) {
+      action?.remove();
+      action = row;
+      if (action) slot.after(action);
+    }
+    const advancing = typeof current.advance === "number" && (row === nextRow || row === closeRow && !current.closing);
+    if (advancing) {
+      setText(count, t(row === nextRow ? "done.advance" : "done.closeIn", current.advance));
+      if (count.parentNode !== row) {
+        if (row === nextRow) next.after(count, stay);
+        else close.before(count, stay);
+      }
+    } else {
+      count.remove();
+      stay.remove();
+    }
+    const closeMessage = current.closing === "failed" ? failed : !advancing && !reviewFinished ? waiting : null;
+    const message = row === closeRow ? closeMessage : null;
+    if (notice !== message) {
+      notice?.remove();
+      notice = message;
+      if (notice) close.before(notice);
+    }
+  };
 }

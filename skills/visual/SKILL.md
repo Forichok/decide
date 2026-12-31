@@ -41,6 +41,22 @@ Capture from the two commits in the proposal. Use their commit IDs as `base` and
 
 Place PNG, JPEG or WebP screenshots and WebM or MP4 recordings beside the spec or in a subdirectory. Use relative paths. For an inline MCP spec, capture paths start at the project root. Decide copies the captures into the round when it opens.
 
+## Link decisions and controls
+
+Reuse the stable `task` name. Use `history {project, task, stage: "screen"}`
+for the active decision IDs. Set `blockedStep` only for a step that actually
+has to wait. Each `outcomes` item links a `decision` ID to the `target` task
+ID, `result`, `status` (`met`, `changed` or `open`), `check` and `version`
+(the full captured head commit). An owner's manual check still matters.
+An open recheck or a changed build leaves the condition unverified.
+
+When the screenshot producer already knows the controls, add `elements` to
+the appropriate `before` or `after` capture. For example, use
+`[{name: "Publish", role: "button", x: 0.6, y: 0.8, w: 0.2, h: 0.1}]`.
+Coordinates and sizes are fractions of the image. Include only static labels
+and roles. Omit field values, selectors and URLs. A mark with no single match
+keeps its position without guessing a control.
+
 ## Open a round
 
 Use the `visual` MCP tool with `project` and `specPath`, or run `node decide.mjs visual settings.visual.json --project <directory>`. A task can have multiple evidence pairs. Each side can carry an image, a video or both.
@@ -74,6 +90,24 @@ Use the `visual` MCP tool with `project` and `specPath`, or run `node decide.mjs
 
 Share the returned URL. Call `wait {project, round}` or run `node decide.mjs wait <round> --live --project <directory>`. Answer questions with `explain` using the returned `askId`, then wait again for the verdict. The owner records their manual check and can accept an evidence gap in the round.
 
+## Recheck a remark
+
+When `wait` returns a recheck, reproduce the marked step on the specified build.
+Generate a disposable sample of the specified size (`words` or `characters`,
+1 to 10,000) or use an empty field. Never copy a person's original input.
+Screenshots and comments are saved as supplied. Use safe fixtures throughout.
+
+Reply via `explain {project, round, question, askId, text, recheck: {build,
+check, verdict}}`. Copy the full build from the request. Name the check and
+report `pass`, `fail` or `inconclusive`. Only the owner can verify a pass.
+A later build needs a new round. After collecting the verdict, use
+`report {project, round, text, version, check}` to show what you did.
+
 ## Reopen after a return
 
 Pass the returned round ID as `previous` or `--previous`. Add a `replies` entry for each open remark. Use its original ID as `ref` and name the current `task`. Include `evidence`, `side` and either `x` and `y` as fractions of the image or `time` in seconds if you have a replacement location. Use `text` to say what changed and how to check it, including where to look if the original control moved or disappeared. The round keeps the original capture and mark. Wait for the owner's recheck and verdict.
+
+Keep the original `task` name. A reply can include `status` (`addressed`,
+`open` or `deferred`). If the remark requested a recheck, run it against the
+new build and include `recheck` with that build, check and verdict. Leave
+unreproduced cases open.

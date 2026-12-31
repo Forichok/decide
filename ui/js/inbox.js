@@ -67,18 +67,63 @@ export function createInbox(env) {
   let reviewMode = false;
   let reviewOpen = false;
   try { reviewOpen = sessionStorage.getItem("decide.reviewInbox") === "open"; } catch {}
-  const toggle = h("button.ib-review-toggle", { type: "button", "aria-controls": "rail", hidden: true, onclick: () => document.body.classList.toggle("rail-open") });
-  function syncReview() {
-    if (!reviewMode) return;
-    const open = document.body.classList.contains("rail-open");
-    const wasOpen = toggle.getAttribute("aria-expanded") === "true";
-    reviewOpen = open;
-    try { sessionStorage.setItem("decide.reviewInbox", open ? "open" : "closed"); } catch {}
-    toggle.setAttribute("aria-expanded", String(open));
-    el.inert = !open;
-    if (wasOpen && !open && el.contains(document.activeElement)) toggle.focus();
+  const toggle = h("button.ib-review-toggle", {
+    type: "button", "aria-controls": "rail", "aria-haspopup": "dialog", hidden: true, onclick: () => setDrawer(true, toggle),
+  });
+  const wide = matchMedia("(min-width: 1420px)");
+  const closeButton = head.querySelector(".ib-close");
+  const drawer = () => reviewMode || !wide.matches;
+  let opener = null;
+  let inert = [];
+
+  // Modal when it covers a round, a plain navigation column alongside it.
+  // Capture before the round's document-level shortcuts can commit an answer.
+  function onKey(e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setDrawer(false);
+    } else if (e.key === "Tab") {
+      const controls = [...el.querySelectorAll("button:enabled, summary")].filter(b => b.getClientRects().length);
+      // Safari can skip buttons on Tab. Always keep the next stop in the
+      // open drawer, including Shift+Tab and a live update of the list.
+      e.preventDefault();
+      const i = controls.indexOf(document.activeElement);
+      const next = i < 0 ? (e.shiftKey ? -1 : 0) : (i + (e.shiftKey ? -1 : 1)) % controls.length;
+      controls.at(next)?.focus();
+    }
+    e.stopPropagation();
   }
-  new MutationObserver(syncReview).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  function setDrawer(want, trigger) {
+    const open = want && drawer() && !el.hidden;
+    el.inert = drawer() && !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    for (const button of document.querySelectorAll(".inbox-btn")) button.setAttribute("aria-expanded", String(open));
+    if (open === Boolean(opener)) return;
+    document.body.classList.toggle("rail-open", open);
+    if (reviewMode) {
+      reviewOpen = open;
+      try { sessionStorage.setItem("decide.reviewInbox", open ? "open" : "closed"); } catch {}
+    }
+    if (open) {
+      opener = trigger || document.querySelector(".inbox-btn") || toggle;
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-modal", "true");
+      inert = [...document.querySelectorAll("#main, #toc, #bar, .skip-link, .ib-review-toggle")].filter(node => !node.inert);
+      for (const node of inert) node.inert = true;
+      document.addEventListener("keydown", onKey, true);
+      closeButton.focus({ preventScroll: true });
+    } else {
+      document.removeEventListener("keydown", onKey, true);
+      el.removeAttribute("role");
+      el.removeAttribute("aria-modal");
+      for (const node of inert) node.inert = false;
+      inert = [];
+      const restore = opener;
+      opener = null;
+      if (restore.isConnected) restore.focus({ preventScroll: true });
+    }
+  }
+  wide.addEventListener("change", () => setDrawer(Boolean(opener)));
   let pendingDismiss = null;
   let pendingTimer = null;
 
@@ -94,6 +139,7 @@ export function createInbox(env) {
         { type: "button", "aria-current": current ? "true" : null, onclick: () => env.open(r.id) },
         h("span.ib-top", {}, h("span.ib-project", {}, r.projectName || t("inbox.noProject")), r.stakes === "high" && h("span.ib-high", {}, t("inbox.high")), h("span.spacer"), dot),
         h("span.ib-name", {}, r.title),
+        r.blockedStep && h("span.ib-blocked", {}, t("receipt.blocked"), " · ", r.blockedStep),
         progressLine(r),
       ),
       h(
@@ -121,6 +167,11 @@ export function createInbox(env) {
 
   let last = { rows: [], currentId: null };
   function paint() {
+    const focus = document.activeElement;
+    const focusedRound = focus?.closest(".ib-item")?.dataset.round;
+    const onDismiss = focus?.classList.contains("ib-x");
+    const onSummary = list.contains(focus) && focus.matches("summary");
+    const onFoot = foot.contains(focus);
     const { rows, currentId } = last;
     const g = groups(rows);
     const older = g.older.length
@@ -143,21 +194,29 @@ export function createInbox(env) {
     toggle.textContent = t("inbox.reviewWaiting", g.open.length);
     toggle.setAttribute("aria-label", t("inbox.reviewWaiting", g.open.length));
     document.body.classList.toggle("has-rail", rows.length >= 2);
+    setDrawer(Boolean(opener) || (reviewMode && reviewOpen), reviewMode && !toggle.hidden && toggle.getClientRects().length ? toggle : null);
+    // Keep the keyboard on the same action through a live update or a two-step dismissal.
+    if (!el.inert && !el.hidden && (focusedRound || onSummary || onFoot)) {
+      const item = [...list.querySelectorAll(".ib-item")].find(node => node.dataset.round === focusedRound);
+      const target = onFoot ? foot.querySelector("button") : onSummary ? list.querySelector("summary")
+        : item?.querySelector(onDismiss ? ".ib-x" : ".ib-open");
+      (target || (drawer() ? closeButton : list.querySelector(".ib-open")))?.focus({ preventScroll: true });
+    }
   }
 
   return {
     el,
+    toggle: trigger => setDrawer(!opener, trigger),
+    close: () => setDrawer(false),
     set(rows, currentId) {
       last = { rows, currentId };
       paint();
     },
     setReview(active) {
       if (active === reviewMode) return;
+      if (opener) setDrawer(false);
       reviewMode = active;
       document.body.classList.toggle("review-inbox", active);
-      document.body.classList.toggle("rail-open", active && reviewOpen);
-      el.inert = active && !reviewOpen;
-      if (active) syncReview();
       paint();
     },
     repaint: paint,

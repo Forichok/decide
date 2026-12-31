@@ -38,7 +38,7 @@ export function renderTitle(s) {
         h("span.cr-followup-range", {}, t("cr.followup.since", snap.previous.round, short(snap.previous.head)), " ",
           counts(snap.stats), "; ", t("cr.followup.whole"), " ", counts(snap.wholeStats)),
       ] : [
-        h("span.chip.static", {}, h("code", { title: snap.headRef }, /^[0-9a-f]{40}$/i.test(snap.headRef) ? short(snap.headRef) : snap.headRef || snap.branch || "HEAD"), " → ", h("code", {}, snap.baseRef)),
+        h("span.chip.static", {}, h("code", { title: snap.headRef }, snap.workingTree ? t("scope.title") : /^[0-9a-f]{40}$/i.test(snap.headRef) ? short(snap.headRef) : snap.headRef || snap.branch || "HEAD"), " → ", h("code", {}, snap.baseRef)),
         h("span.chip.static", {}, t("cr.files", snap.stats.files), " ", h("span.cr-add", {}, `+${snap.stats.added}`), " ", h("span.cr-del", {}, `−${snap.stats.removed}`)),
       ]),
       snap.dirty && h("span.chip.static.warn", { title: t("cr.dirtyTitle") }, t("cr.dirty")),
@@ -52,7 +52,7 @@ export function renderTitle(s) {
       presence.classList.toggle("away", !s.listening);
       presence.textContent = t(s.listening ? "cr.live" : "cr.away");
       newer.hidden = !s.rv.newer;
-      newer.textContent = s.rv.newer ? t("cr.newer", short(s.rv.newer.head)) : "";
+      newer.textContent = s.rv.newer ? (snap.workingTree ? t("scope.changed") : t("cr.newer", short(s.rv.newer.head))) : "";
     },
   };
 }

@@ -116,6 +116,8 @@ test("the skip link is the first stop in the tab order and lands on the question
   await expect(skip).toBeInViewport();
   await page.keyboard.press("Enter");
   await expect(page.locator("#main")).toBeFocused();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(page.locator("#main")).not.toHaveAttribute("tabindex");
 });
 
 test("the journal shows a date for each entry", async ({ page }) => {

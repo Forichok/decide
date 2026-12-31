@@ -84,7 +84,9 @@ the next review round. Never say that the open review page changed.
 
 Always pass `project`, the absolute path of the project you work in.
 
-1. `history {project, query}`: skip what was already decided.
+1. Use `history {project, task, stage: "idea"}` for a named task, or
+   `history {project, query}`. Skip what was already decided. Carry the stable
+   `task` into the deck. Use `blockedStep` only for a step that is waiting.
 2. Check what you can find out on your own (code, docs, the running app). Never
    ask the user something the repository already answers.
 3. `swipe {project, spec}` creates the deck and returns the round id and URL.
@@ -111,8 +113,9 @@ Always pass `project`, the absolute path of the project you work in.
 5. After each batch, call `push` once with everything that changed, then
    `wait` again. The page shows that you are thinking until the push arrives,
    so push promptly.
-6. At the end, show the user the brief (decisions, risks, open questions) and
-   ask in chat whether to start the work. Don't start without that answer.
+6. Use batches to update the brief and deck only. At the end, show the decisions,
+   risks and open questions. Start work only once the owner has agreed to the
+   full brief and authorized implementation.
 
 **Don't end your turn while the deck is open.** Answers reach you only
 through `wait`. If you must stop, tell the user to message you once they're
@@ -345,7 +348,9 @@ later.
 1. Show the user the brief: decisions, risks, open questions. Use your
    own words if you need to, but show all of it. If the user left a closing
    note, act on it: it often names the one thing the cards missed.
-2. Ask: "Shall I start?" If `open` points block the work, ask about them in
-   chat or run a short `/decide` round first.
+2. Resolve any open points that block work. If the owner needs to see several
+   conditions together, offer one `plan` question with the same `task`. If they
+   have yet to authorize implementation, ask whether to start.
 3. Work from the brief. Your recommendations aren't decisions: what the user
-   skipped stays undecided.
+   skipped stays undecided. After collecting the final brief, use
+   `report {project, round, text, version, check}` to tell the owner what happened.

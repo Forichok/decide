@@ -106,6 +106,17 @@ decide is for the rounds that need more than that.
 
 Keep a single yes/no in chat.
 
+## Edit a plan
+
+Raise the publishing limit from 60 to 80 words. Will a 61-word note go
+through? Try the example, select the limit and send your edit. When the
+agent sends back a new version, check whether you can still save a long
+draft. The comparison shows the missing line and lets you ask for it back.
+
+Run `node scripts/demo-plan.mjs --lang en` from a checkout. A scripted
+agent updates a temporary Markdown file. The editor, replies and receipts
+use the local server. [Try the walkthrough](docs/plan-review.md).
+
 ## Read issues from any tracker
 
 Ask your agent to “show me the MCP issues in JD”. It reads the trackers it
@@ -169,9 +180,14 @@ https://github.com/user-attachments/assets/00b0ef15-06af-41a0-9ac2-9587f890b694
 
 ## Code review
 
-Ask your agent for `/decide:review` to read a committed change by chapter, leave
-line comments and give a verdict. On large or risky changes, independent
-reviewers run before the page opens. Change when they run and who reviews
+Ask your agent for `/decide:review` to read a change by chapter, leave
+line comments and give a verdict. Before a commit, ask for a snapshot of
+the files for this task. You can include more changed files on the page.
+If a file contains work from several tasks, review the whole file.
+
+Open a decision to see the relevant lines and the check for this version.
+Unverified results stay visible. On large or risky changes, independent
+reviewers run before the page opens. Choose when they run and who reviews
 in [Settings](#settings).
 
 Press `N` to jump to the next item. The page starts with blocking findings,
@@ -180,7 +196,7 @@ chapters. You can open the checks and the full report at any point. The
 verdict button opens a confirmation where you can choose any of the three
 verdicts.
 
-When the agent comes back after a return, you see only what changed since
+For a follow-up between commits, you see only what changed since the return
 and its reply to each of your comments. Mark each reply Accepted or Not fixed
 in the overview or at the changed line.
 
@@ -190,7 +206,9 @@ Ask your agent for `/decide:visual` to compare what a product change looked
 like before and after. Each task shows the captures and steps to repeat it.
 Switch between side by side and a draggable divider for screenshots, or play
 the two recordings in sync. Mark a spot on a screenshot or a moment in a
-recording to send it back for recheck.
+recording. You can request a recheck from the mark with a synthetic sample,
+such as a note of 81 words. The agent reports what happened on that build.
+You decide whether to confirm it.
 
 Use `←` and `→` to move between tasks. Press `B` to flip between the two
 screenshots or `M` to mark a spot. Drag to outline a region. The four keys
@@ -454,9 +472,8 @@ round as if it was answered here. Several files settle nothing: the agent
 gets each person's answers side by side and a list of the questions where
 they disagree, and asks you how to resolve them.
 
-An exported file can't attach files, and the agent can't answer questions
-inside it. Diagrams need the network once to draw; offline they show their
-source.
+Diagrams work offline. File attachments, live questions and changes to
+earlier decisions need the local server.
 
 ## Decisions over time
 
@@ -464,10 +481,14 @@ Every answered round goes into the project's journal. The journal page
 (the clock button in the header, or "Open the journal" on the idle screen)
 lists them with search and filters by kind and status.
 
-When a new round asks about something a decision already settled, the agent
-is told which earlier answer it may contradict. If you now decide otherwise,
-it marks the old decision superseded: the journal keeps it, crossed out,
-with the round that replaced it.
+Change one answer directly from the journal. The other answers stay in
+force. The journal keeps the original and links it to its replacement.
+When a question explicitly depends on the changed answer, you can see
+which decision to revisit. For a plan, ask the agent for a new version.
+
+The inbox puts questions that block a step first. After sending a round
+you can see when the server saved it, when the agent picked up the final
+answer and what the agent reported back.
 
 To keep a decision in the repository, ask for an ADR. The agent writes
 `docs/decisions/NNNN-title.md` with context, options, the decision and its
@@ -486,6 +507,7 @@ command in your setup already uses `/decide`, type the full `/decide:decide`.
 | `/decide history`          | What was already decided in this project                |
 | `/decide x.questions.json` | Runs a spec you or the agent wrote                      |
 | `/decide:swipe <task>`     | A thorough interview: many two-answer cards, arrow keys |
+| `/decide:review`           | Review local files or a commit range by chapter          |
 | `/decide:visual`           | A before and after round for a product change            |
 
 `/decide:swipe` also takes a path to a deck JSON, or nothing to interview
@@ -498,17 +520,18 @@ round in questions, swipe, code review and visual acceptance. Messages are saved
 the agent is away. Replies can include visuals and a two-button question;
 the conversation stays in the answers file and final digest. In reviews,
 requested code changes go into the working tree for the next round; the
-open page keeps its commit snapshot.
+open page keeps the version under review.
 
 The plugin ships an MCP server with these tools: `ask` opens a round,
 `swipe` opens a card interview, `wait` blocks until you answer or ask
 something, `push` updates the deck and brief of a card interview, `explain`
 puts the agent's answer on the page, `screenshot` captures a running page or
-a simulator, `history` searches past decisions, `supersede` marks one as no
-longer holding, `adr` writes one into the repo, `export` and `import`
+a simulator, `history` searches past decisions, `supersede` retires a
+whole round, `adr` writes one into the repo, `export` and `import`
 carry a round to someone else and back, `lint` checks a spec without opening a
 page, `outline` lists a review snapshot with line numbers and a spec skeleton,
-`patch` changes an open round, `visual` opens a visual acceptance round, and
+`patch` changes an open round, `review` opens a code review, `visual` opens a
+visual acceptance round, `report` records the result for the owner, and
 `stop` stops the server. Agents without MCP can run the same
 engine as a CLI (`node decide.mjs --help`).
 

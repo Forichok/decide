@@ -11,6 +11,7 @@ import { FACETS } from "../question.js";
 import { bindDrag } from "./motion.js";
 
 const inline = (s, text) => md(text, s.deck.glossary).replace(/^<p>|<\/p>$/g, "");
+const plainEnter = (e) => e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing;
 
 // How an answer reads back: a side's label, the user's own words, or "skipped".
 export function answerText(c, a) {
@@ -152,7 +153,7 @@ function askBox(s, c) {
   input.value = s.draft(c.id, "ask");
   const button = h("button.btn.primary.sm.sw-ask-send", { type: "submit", "aria-disabled": String(sending) }, label());
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    if (plainEnter(e)) {
       e.preventDefault();
       send();
     } else if (e.key === "Escape" && !e.isComposing) {
@@ -178,16 +179,14 @@ function ownBox(s, c) {
     "aria-label": t("sw.keyOwn"),
     oninput: () => s.saveDraft(c.id, "own", input.value),
   });
-  const draft = s.draft(c.id, "own");
-  const current = s.editing?.id === c.id ? s.answers()[c.id] : null;
-  input.value = draft || (current?.side === "own" ? current.text : "");
+  input.value = s.ownValue(c.id);
   const send = () => {
     const text = input.value.trim();
     if (!text) return input.focus();
     s.answer("own", text);
   };
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    if (plainEnter(e)) {
       e.preventDefault();
       send();
     } else if (e.key === "Escape" && !e.isComposing) {
