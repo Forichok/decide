@@ -65,14 +65,14 @@ test("keep asking below a long conversation without reopening the question", asy
   await expect(help).toHaveAttribute("aria-expanded", "false");
 });
 
-test("a failed question stays editable for retry", async ({ page }) => {
+test.extend({ serviceWorkers: "block" })("a failed question stays editable for retry", async ({ page }) => {
   const id = await d.open(spec(), { live: true });
   await openRound(page, d, id);
   const db = card(page, "db");
   await db.locator(".q-explain").click();
   const input = db.locator(".ask-input");
   await input.fill("Why?");
-  await page.route("**/ask", route => route.abort(), { times: 1 });
+  await page.route("**/ask", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await input.press("Control+Enter");
   await expect(page.getByText("Couldn’t send the question. Try again.")).toBeVisible();
   await expect(input).toHaveValue("Why?");
