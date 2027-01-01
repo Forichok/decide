@@ -423,7 +423,7 @@ for (const state of ["typed", "staged", "confirmed", "approved"]) {
     await page.locator(".q-explain").click();
     await page.locator(".ask-input").fill("What happens to drafts?");
     await page.locator(".ask-input").press("Control+Enter");
-    await expect(page.locator(".ask-input")).toHaveCount(0);
+    await expect(page.locator(".ask-input")).toHaveValue("");
     const question = await d.next(id);
     expect(question.kind).toBe("ask");
     await d.ack(id, question.seq);

@@ -142,7 +142,7 @@ test("a question about an amended answer does not turn the new value into a prov
     await page.locator(".q-explain").click();
     await page.locator(".ask-input").fill("Does this affect drafts?");
     await page.locator(".ask-input").press("Control+Enter");
-    await expect(page.locator(".ask-input")).toHaveCount(0);
+    await expect(page.locator(".ask-input")).toHaveValue("");
     const ask=await d.next(id);
     expect(ask.kind).toBe("ask");
     await d.ack(id,ask.seq);

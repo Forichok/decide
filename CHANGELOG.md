@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.1](https://github.com/Forichok/decide/releases/tag/v3.6.1) · 2027-01-01
+
+- After you send a question, the text box stays open below the conversation. Type a follow-up without scrolling back to the question mark. Press Escape or click Cancel to close it.
+
+[Changes since 3.6.0](https://github.com/Forichok/decide/compare/v3.6.0...v3.6.1)
+
 ## [3.6.0](https://github.com/Forichok/decide/releases/tag/v3.6.0) · 2026-12-31
 
 - Select a phrase in a Markdown plan and send a replacement or a question. When the agent brings back the next draft, see what changed and ask for a missing line back. In the [walkthrough](https://github.com/Forichok/decide/blob/v3.6.0/docs/plan-review.md), try publishing a 61-word note before and after raising the limit from 60 to 80.
