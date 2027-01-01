@@ -35,6 +35,54 @@ test("a question to the agent reaches it and the reply shows in the thread", asy
   await expect(reply).toContainText("Because it handles the load", { timeout: 10_000 });
 });
 
+test("keep asking below a long conversation without reopening the question", async ({ page }) => {
+  const id = await d.open(spec(), { live: true });
+  await d.explain(id, "db", "Background on backups. ".repeat(200));
+  await openRound(page, d, id);
+  const db = card(page, "db");
+  const help = db.locator(".q-explain");
+  const input = db.locator(".ask-input");
+  await help.click();
+  await expect(input).toBeFocused();
+  await input.fill("Why Postgres?");
+  await clickAfterLayout(db.locator(".ask-row .primary"), db.locator(".thread"));
+  await expect(db.locator(".msg.me .msg-text")).toHaveText("Why Postgres?");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await expect(help).not.toBeInViewport();
+  await expect(input).toBeInViewport();
+  await expect(db.locator(".ask-prompts")).toBeVisible();
+  await d.explain(id, "db", "The primary replicates changes. ".repeat(150));
+  await expect(db.locator(".msg.agent").last()).toContainText("replicates");
+  await expect(input).toBeInViewport();
+  await page.keyboard.type("How often?");
+  await page.keyboard.press("Control+Enter");
+  await expect(db.locator(".msg.me .msg-text")).toHaveText(["Why Postgres?", "How often?"]);
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(help).toHaveAttribute("aria-expanded", "false");
+});
+
+test.extend({ serviceWorkers: "block" })("a failed question stays editable for retry", async ({ page }) => {
+  const id = await d.open(spec(), { live: true });
+  await openRound(page, d, id);
+  const db = card(page, "db");
+  await db.locator(".q-explain").click();
+  const input = db.locator(".ask-input");
+  await input.fill("Why?");
+  await page.route("**/ask", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await input.press("Control+Enter");
+  await expect(page.getByText("Couldn’t send the question. Try again.")).toBeVisible();
+  await expect(input).toHaveValue("Why?");
+  await expect(input).toBeFocused();
+  await expect(input).toBeEditable();
+  await input.press("Control+Enter");
+  await expect(input).toHaveValue("");
+  await expect(db.locator(".msg.me .msg-text")).toHaveText(["Why?"]);
+});
+
 test("a reply that carries a patch lists under it what it changed", async ({ page }) => {
   const id = await d.open(spec(), { live: true });
   await openRound(page, d, id);
@@ -93,8 +141,8 @@ test("a highlighted phrase is quoted, replies leave a follow-up intact, and sear
   await input.press("Control+Enter");
   const ask = await takeKind(id, "ask");
   expect(JSON.stringify(ask.payload)).toContain("Runs in a container");
-  await expect(input).toHaveCount(0);
-  await help.click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
   await input.fill("Follow-up");
   await d.explain(id, "db", "The package includes the runtime.");
   await expect(db.locator(".msg.agent")).toContainText("runtime");

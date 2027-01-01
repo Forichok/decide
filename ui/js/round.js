@@ -256,13 +256,13 @@ export function mountRound(data, env) {
       const lock = (busy) => {
         if (!form) return;
         form.setAttribute("aria-busy", String(busy));
-        for (const control of $$("button,textarea", form)) control.disabled = busy;
+        $(".ask-input", form).readOnly = busy;
+        for (const button of $$("button", form)) button.disabled = busy;
       };
       lock(true);
       try {
         const res = await askAgent(round.id, qid, text);
         if (!ctx.dialog.some((d) => d.id === res.id)) ctx.dialog = [...ctx.dialog, { id: res.id, qid, ask: text, seen: false, reply: null }];
-        s.ui.ask.delete(qid);
         s.ui.askDraft.delete(qid);
         // Asking for detail must not undo an explicit skip, delegation or deferral.
         const pending = ctx.dialog.some((d) => d.qid === qid && !d.reply);
@@ -271,6 +271,7 @@ export function mountRound(data, env) {
           persist(qid);
         }
         syncAll();
+        return true;
       } catch {
         toast(t("ask.offline"));
       } finally {

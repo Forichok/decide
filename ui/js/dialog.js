@@ -27,6 +27,10 @@ export function syncThread(card, q, ctx) {
   const log = $(".ask-log", box);
   const key = JSON.stringify(items.map((d) => [d.id, d.seen, d.repliedAt || 0, Boolean(d.reply)]));
   if (log.dataset.key !== key) {
+    // Keep a visible caret below new messages, but leave readers who scrolled away in place.
+    const input = $(".ask-input:focus", box);
+    const rect = input?.getBoundingClientRect();
+    const following = rect && rect.bottom > 0 && rect.top < innerHeight;
     const previous = log.dataset.key && new Map(JSON.parse(log.dataset.key).map(([id, , , replied]) => [id, replied]));
     const messages = items.flatMap((d) => {
       const [mine, agent] = entry(d, q, ctx);
@@ -36,6 +40,7 @@ export function syncThread(card, q, ctx) {
     });
     log.dataset.key = key;
     log.replaceChildren(...messages.filter(Boolean));
+    if (following) input.scrollIntoView({ block: "nearest", behavior: "instant" });
   }
   const form = $(".ask-box", box);
   if (composing && !form) {
@@ -83,7 +88,13 @@ function changesList(reply) {
 }
 
 function composer(q, ctx) {
-  const send = (text = ta.value.trim()) => ctx.sendAsk(q.id, text);
+  const send = async (text = ta.value.trim()) => {
+    ta.focus({ preventScroll: true });
+    if (!await ctx.sendAsk(q.id, text)) return;
+    ta.value = "";
+    autosize(ta);
+    sync();
+  };
   const ta = h("textarea.note.ask-input", {
     rows: "2", maxlength: 4000, placeholder: t("dlg.placeholder"), "aria-label": t("dlg.label"),
     oninput: () => {
